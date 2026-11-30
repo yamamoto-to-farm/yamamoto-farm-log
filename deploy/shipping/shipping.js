@@ -453,11 +453,18 @@ async function saveShipping() {
     ]
   });
 
-  await saveLog({
-    type: "weight",
-    replaceCsv: csvText,
-    fileName: "all.csv"
-  });
+  try {
+    await saveLog({
+      type: "weight",
+      replaceCsv: csvText,
+      fileName: "all.csv",
+      suppressModal: true
+    });
+  } catch (e) {
+    console.error("[shipping] save failed:", e);
+    completeSaveModal(`出荷記録の保存に失敗しました: ${e.message}`);
+    return;
+  }
 
   await saveTimestampRows(rows.map(r => ({
     date: r.shippingDate,
@@ -478,17 +485,6 @@ async function saveShipping() {
 
   // ★ モーダルを「サマリー更新中…」に
   updateSaveModal("サマリー更新中…");
-
-  // ===============================
-  // ★ summaryQueueEmpty → 完了モーダル + alert-utils
-  // ===============================
-  window.addEventListener(
-    "summaryQueueEmpty",
-    () => {
-      completeSaveModal("保存が完了しました");
-    },
-    { once: true }
-  );
 }
 
 function getCurrentTimeText() {

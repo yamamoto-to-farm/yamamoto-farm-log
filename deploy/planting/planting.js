@@ -647,12 +647,19 @@ async function savePlantingInner() {
 
   const csvText = Papa.unparse(rows);
 
-  await saveLog({
-    type: "planting",
-    replaceCsv: csvText,
-    fileName: "all.csv",
-    summary: { date: data.plantDate, sourceKey: "planting", count: data.groups.length }
-  });
+  try {
+    await saveLog({
+      type: "planting",
+      replaceCsv: csvText,
+      fileName: "all.csv",
+      suppressModal: true,
+      summary: { date: data.plantDate, sourceKey: "planting", count: data.groups.length }
+    });
+  } catch (e) {
+    console.error("[planting] save failed:", e);
+    completeSaveModal(`定植記録の保存に失敗しました: ${e.message}`);
+    return;
+  }
 
   await saveTimestampRows([{
     date: data.plantDate,
@@ -668,14 +675,6 @@ async function savePlantingInner() {
 
   updateSaveModal("サマリーを更新しています…");
   Array.from(new Set(plantingRefs)).forEach(ref => enqueueSummaryUpdate(ref));
-
-  window.addEventListener(
-    "summaryQueueEmpty",
-    () => {
-      completeSaveModal("保存が完了しました");
-    },
-    { once: true }
-  );
 }
 
 window.savePlanting = savePlantingInner;

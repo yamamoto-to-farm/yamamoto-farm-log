@@ -68,8 +68,7 @@ async function loadCsvNoCache(path, type) {
   });
 
   if (!res.ok) {
-    slog("FETCH FAILED:", type, res.status);
-    return [];
+    throw new Error(`${type} のCSVを読み込めませんでした（HTTP ${res.status}）`);
   }
 
   const text = await res.text();
@@ -102,19 +101,12 @@ async function loadCsvWithRetry(path, type, retry = 3, delayMs = 300) {
 async function loadIndexCached() {
   if (indexCache) return indexCache;
 
-  try {
-    const raw = await loadJSON("/data/summary-index.json");
-
-    const cleaned = {};
-    for (const key of Object.keys(raw)) {
-      cleaned[key.replace(/\r$/, "")] = raw[key];
-    }
-
-    indexCache = cleaned;
-  } catch (e) {
-    console.warn("[summary] loadIndexCached failed, use empty index:", e);
-    indexCache = {};
+  const raw = await loadJSON("/data/summary-index.json");
+  const cleaned = {};
+  for (const key of Object.keys(raw)) {
+    cleaned[key.replace(/\r$/, "")] = raw[key];
   }
+  indexCache = cleaned;
 
   return indexCache;
 }
@@ -149,28 +141,45 @@ async function processSummaryQueue() {
 
   slog("QUEUE START:", window.summaryQueue);
 
-  while (window.summaryQueue.length > 0) {
-    const ref = window.summaryQueue.shift();
-    slog("PROCESS:", ref);
+  try {
+    do {
+      while (window.summaryQueue.length > 0) {
+        const ref = window.summaryQueue.shift();
+        slog("PROCESS:", ref);
 
-    try {
-      await summaryUpdate(ref);
+        try {
+          await summaryUpdate(ref);
+          window.dispatchEvent(
+            new CustomEvent("summaryGenerated", { detail: { plantingRef: ref } })
+          );
+        } catch (e) {
+          console.error("summaryUpdate failed:", e);
+          window._summaryFailures.push({ ref, message: String(e?.message || e) });
+        }
 
-      window.dispatchEvent(
-        new CustomEvent("summaryGenerated", { detail: { plantingRef: ref } })
-      );
-    } catch (e) {
-      console.error("summaryUpdate failed:", e);
-      window._summaryFailures.push({ ref, message: String(e?.message || e) });
+        await new Promise(r => setTimeout(r, 200));
+      }
+      await flushSummaryPool();
+    } while (window.summaryQueue.length > 0);
+  } catch (e) {
+    console.error("flushSummaryPool failed:", e);
+    window._summaryFailures.push({ message: String(e?.message || e) });
+  } finally {
+    summaryProcessing = false;
+    window._summaryUpdating = false;
+    const failures = window._summaryFailures;
+    window._summaryFailures = [];
+    if (failures.length > 0) {
+      const details = failures.slice(0, 5)
+        .map(f => `${f.ref ? `${f.ref}: ` : ""}${f.message}`).join(" / ");
+      completeSaveModal(`記録は保存されましたが、サマリー更新に失敗しました: ${details}`);
+    } else {
+      completeSaveModal("サマリーの更新が完了しました");
     }
-
-    await new Promise(r => setTimeout(r, 200));
+    window.dispatchEvent(new CustomEvent("summaryQueueEmpty", {
+      detail: { success: failures.length === 0 }
+    }));
   }
-
-  summaryProcessing = false;
-  slog("QUEUE END");
-
-  window.dispatchEvent(new Event("summaryQueueEmpty"));
 }
 
 /* ---------------------------------------------------------
@@ -321,7 +330,7 @@ export async function summaryUpdate(plantingRef) {
   const ref = normalizeRef(plantingRef);
   const summary = buildSummaryFromRows(ref, planting, harvest, shipping, discardPlanting);
   if (!summary) {
-    return;
+    throw new Error(`定植記録が見つかりません: ${ref}`);
   }
 
   window._summaryPool[ref] = summary;
@@ -375,18 +384,6 @@ export async function flushSummaryPool() {
 
   window._summaryPool = {};
   window._summaryFullRebuild = false;
-
-  if (window._summaryUpdating) {
-    window._summaryUpdating = false;
-    const failures = Array.isArray(window._summaryFailures) ? window._summaryFailures : [];
-    window._summaryFailures = [];
-    if (failures.length > 0) {
-      const refs = failures.slice(0, 5).map(f => f.ref).filter(Boolean).join(" / ");
-      completeSaveModal(`サマリー更新が一部失敗しました（${failures.length}件）${refs ? `: ${refs}` : ""}`);
-    } else {
-      completeSaveModal("サマリーの更新が完了しました");
-    }
-  }
 }
 
 /* ---------------------------------------------------------
@@ -396,13 +393,3 @@ window.summaryUpdate = summaryUpdate;
 window.enqueueSummaryUpdate = enqueueSummaryUpdate;
 window.invalidateSummaryCache = invalidateSummaryCache;
 window.flushSummaryPool = flushSummaryPool;
-
-if (!window._summaryQueueListenerAdded) {
-  window._summaryQueueListenerAdded = true;
-
-  window.addEventListener("summaryQueueEmpty", () => {
-    window.flushSummaryPool();
-  });
-
-  slog("summaryQueueEmpty listener registered");
-}

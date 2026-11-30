@@ -202,12 +202,19 @@ export async function saveDiscard() {
 
   const csvText = Papa.unparse(rows);
 
-  await saveLog({
-    type: "discard-planting",
-    replaceCsv: csvText,
-    fileName: "all.csv",
-    summary: { date: discardDate, sourceKey: "discard-planting", count: 1 }
-  });
+  try {
+    await saveLog({
+      type: "discard-planting",
+      replaceCsv: csvText,
+      fileName: "all.csv",
+      suppressModal: true,
+      summary: { date: discardDate, sourceKey: "discard-planting", count: 1 }
+    });
+  } catch (e) {
+    console.error("[discard-planting] save failed:", e);
+    completeSaveModal(`破棄記録の保存に失敗しました: ${e.message}`);
+    return;
+  }
 
   await saveTimestampRows([{
     date: discardDate,
@@ -226,9 +233,8 @@ export async function saveDiscard() {
 
   window.addEventListener(
     "summaryQueueEmpty",
-    () => {
-      completeSaveModal("保存が完了しました");
-
+    (event) => {
+      if (!event.detail?.success) return;
       alert(
         `破棄ログを保存しました\n\n` +
           `破棄日: ${discardDate}\n` +

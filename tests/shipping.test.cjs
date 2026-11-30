@@ -93,6 +93,32 @@ test("invalid weight entries are visible and prevent saving", async () => {
   assert.match(alerts[0], /無効な入力/);
 });
 
+test("shipping save leaves completion to the summary update", async () => {
+  const { context } = harness("400\n600");
+  const completions = [];
+  const queued = [];
+  context.confirmSaveBeforeSubmit = async () => true;
+  context.showSaveModal = () => {};
+  context.updateSaveModal = () => {};
+  context.completeSaveModal = message => completions.push(message);
+  context.fetch = async url => ({ text: async () => url.includes("/harvest/") ? "harvest" : "weight" });
+  context.parseCsvText = text => text === "harvest" ? [
+    { shippingDate: "2026-11-13", plantingRef: "ref1", field: "西七根", amount: "3" },
+    { shippingDate: "2026-11-13", plantingRef: "ref2", field: "三角畑", amount: "1" }
+  ] : [];
+  context.Papa = { unparse: () => "csv" };
+  context.saveLog = async payload => {
+    if (!payload.suppressModal) context.completeSaveModal("保存が完了しました");
+  };
+  context.saveTimestampRows = async () => {};
+  context.enqueueSummaryUpdate = ref => queued.push(ref);
+
+  await context.saveShipping();
+
+  assert.deepEqual(queued, ["ref1", "ref2"]);
+  assert.deepEqual(completions, []);
+});
+
 test("excess weight entries are identified and prevent saving", async () => {
   const { context, elements, confirmations, alerts } = harness("100 200 300");
 

@@ -315,12 +315,19 @@ async function saveHarvestInner() {
   });
 
   // ★ replace 保存
-  await saveLog({
-    type: "harvest",
-    replaceCsv: csvText,
-    fileName: "all.csv",
-    summary: { date: data.harvestDate, sourceKey: "harvest", count: 1 }
-  });
+  try {
+    await saveLog({
+      type: "harvest",
+      replaceCsv: csvText,
+      fileName: "all.csv",
+      suppressModal: true,
+      summary: { date: data.harvestDate, sourceKey: "harvest", count: 1 }
+    });
+  } catch (e) {
+    console.error("[harvest] save failed:", e);
+    completeSaveModal(`収穫記録の保存に失敗しました: ${e.message}`);
+    return;
+  }
 
   await saveTimestampRows([{
     date: data.harvestDate,
@@ -337,15 +344,6 @@ async function saveHarvestInner() {
   // ★ summaryUpdate
   updateSaveModal("サマリーを更新しています…");
   enqueueSummaryUpdate(data.plantingRef);
-
-  // ★ 完了待ち
-  window.addEventListener(
-    "summaryQueueEmpty",
-    () => {
-      completeSaveModal("保存が完了しました");
-    },
-    { once: true }
-  );
 }
 
 window.saveHarvest = saveHarvestInner;
