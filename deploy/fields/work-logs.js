@@ -1,6 +1,7 @@
 // fields/work-logs.js
 import { safeFieldName } from "/common/utils.js?v=1";
 import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
+import { showInfoModal } from "/common/showInfoModal.js?v=1";
 
 const CF_BASE = "https://d3sscxnlo0qnhe.cloudfront.net";
 const VALID_TYPES = [
@@ -185,19 +186,29 @@ async function renderRows({ field, start, end, type }) {
     return;
   }
 
-  rowsEl.innerHTML = filtered.map(r => `
+  rowsEl.innerHTML = filtered.map((r, index) => `
     <tr>
       <td>${escapeHtml(r.date || "-")}</td>
       <td>${renderTypeBadge(r.type, r.subType)}</td>
       <td>
         <div>${escapeHtml(r.workLabel || "-")}</div>
         ${r.subLabel ? `<div class="sub-note">${escapeHtml(r.subLabel)}</div>` : ""}
+        ${r.type === "fertilizer" || r.type === "pesticide"
+          ? `<button class="secondary-btn usage-details-button" type="button" data-usage-index="${index}" aria-label="${r.type === "fertilizer" ? "施肥" : "防除"}の使用量を表示">使用量</button>`
+          : ""}
       </td>
       <td>${escapeHtml(r.machine || "-")}</td>
       <td>${escapeHtml(r.workers || "-")}</td>
       <td>${escapeHtml(r.notes || "")}</td>
     </tr>
   `).join("");
+
+  rowsEl.addEventListener("click", event => {
+    const button = event.target.closest("[data-usage-index]");
+    if (!button) return;
+    const row = filtered[Number(button.dataset.usageIndex)];
+    if (row) showUsageDetails(row, field);
+  });
 }
 
 async function loadFieldLog(type, safeField) {
@@ -224,6 +235,7 @@ function normalizePesticideRows(logData) {
     subType: "防除",
     workLabel: e.workType || "防除",
     subLabel: getNamesFromDistributed(e.distributed),
+    distributed: Array.isArray(e.distributed) ? e.distributed : [],
     machine: e.machine || "",
     workers: formatWorkers(e.workers),
     notes: e.notes || ""
@@ -244,6 +256,7 @@ function normalizeFertilizerRows(logData) {
       subType,
       workLabel: isLinked ? `施肥（${source || "連携"}）` : "施肥（単独）",
       subLabel: getNamesFromDistributed(e.distributed),
+      distributed: Array.isArray(e.distributed) ? e.distributed : [],
       machine: e.machine || "",
       workers: formatWorkers(e.workers),
       notes: e.notes || ""
@@ -442,6 +455,68 @@ function getNamesFromDistributed(distributed) {
   );
 
   return names.join("、");
+}
+
+function showUsageDetails(row, field) {
+  const isPesticide = row.type === "pesticide";
+  const distributed = Array.isArray(row.distributed) ? row.distributed : [];
+  const items = distributed.length
+    ? distributed.map(item => {
+      const name = escapeHtml(item?.name || "名称未記録");
+      if (!isPesticide) {
+        return `<li><strong>${name}</strong>：${formatUsageAmount(item?.amount_kg)} kg</li>`;
+      }
+
+      const sprayAmount = item?.water_amount ?? item?.spray_amount;
+      const pesticideUnit = item?.pesticide_unit || "ml";
+      const dilutionRate = formatUsageAmount(item?.dilution_rate);
+      return `
+        <li>
+          <strong>${name}</strong>
+          <ul>
+            <li>薬剤量：${formatUsageAmount(getPesticideAmount(item))} ${escapeHtml(pesticideUnit)}</li>
+            <li>散布液量：${formatUsageAmount(sprayAmount)} ${escapeHtml(item?.water_unit || item?.unit || "L")}</li>
+            <li>希釈倍率：${dilutionRate === "未記録" ? dilutionRate : `${dilutionRate}倍`}</li>
+          </ul>
+        </li>
+      `;
+    }).join("")
+    : "<li>使用量の記録はありません。</li>";
+
+  showInfoModal(
+    isPesticide ? "防除の使用量" : "施肥の使用量",
+    `
+      <p><strong>圃場：</strong>${escapeHtml(field)}</p>
+      <p><strong>日付：</strong>${escapeHtml(row.date || "—")}</p>
+      <ul>${items}</ul>
+      ${row.notes ? `<p><strong>備考：</strong>${escapeHtml(row.notes)}</p>` : ""}
+    `
+  );
+}
+
+function getPesticideAmount(item) {
+  if (item?.pesticide_amount !== null && item?.pesticide_amount !== undefined
+      && String(item.pesticide_amount).trim() !== "") {
+    return item.pesticide_amount;
+  }
+
+  const sprayAmount = Number(item?.water_amount ?? item?.spray_amount ?? 0);
+  const dilutionRate = Number(item?.dilution_rate || 0);
+  if (!(sprayAmount > 0) || !(dilutionRate > 0)) return null;
+
+  const chemicalAmountL = sprayAmount / dilutionRate;
+  const unit = String(item?.pesticide_unit || "ml").toLowerCase();
+  if (unit === "ml" || unit === "cc") return chemicalAmountL * 1000;
+  if (unit === "l") return chemicalAmountL;
+  return null;
+}
+
+function formatUsageAmount(value) {
+  if (value === null || value === undefined || String(value).trim() === "") return "未記録";
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? new Intl.NumberFormat("ja-JP", { maximumFractionDigits: 3 }).format(amount)
+    : "未記録";
 }
 
 function formatWorkers(workers) {

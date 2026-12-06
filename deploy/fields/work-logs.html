@@ -118,6 +118,12 @@
       margin-top: 2px;
     }
 
+    .usage-details-button {
+      margin-top: 4px;
+      padding: 2px 8px;
+      font-size: 0.82em;
+    }
+
     .field-detail-links {
       display: flex;
       flex-wrap: wrap;
@@ -198,7 +204,7 @@
   <script type="module">
     import { verifyLocalAuth } from "/common/ui.js?v=1";
     import { renderHeader } from "/common/header.js?v=1";
-    import { initFieldWorkLogsPage } from "./work-logs.js?v=20260812-3";
+    import { initFieldWorkLogsPage } from "./work-logs.js?v=20261206-1";
 
     window.addEventListener("DOMContentLoaded", async () => {
       if (!await verifyLocalAuth()) return;
