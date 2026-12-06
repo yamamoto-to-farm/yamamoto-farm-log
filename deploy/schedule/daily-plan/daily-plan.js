@@ -4,7 +4,7 @@ import { renderHeader } from "/common/header.js?v=1";
 import { formatLocalYmd, parseDateInputLocal } from "/common/date-utils.js?v=1";
 import { loadPlanWorkers, openPlanTaskModal, resolveShiftWorker as resolveWorker } from "/common/work-plan-form.js?v=20261106-diary-time-1";
 import { openWorkerSelectModal } from "/common/filter/filter-worker.js?v=20261104-work-1";
-import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261104-time-1";
+import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261201-task-memo-1";
 import { availableWorkTimes, participationForWork, mergeTimeRanges, validTimeRange } from "/common/work-plan-time.js?v=20261104-mixed-time-1";
 import { hasSession, login, ensureToken } from "/photos/auth.js?v=20261029-2";
 import { config } from "/photos/config.js";
@@ -15,7 +15,7 @@ import { applyAdjustments, defaultScenarioIndex, fitRemaining, toInputTime } fro
 const el = id => document.getElementById(id);
 const escape = value => String(value ?? "").replace(/[&<>"']/g,
   char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
-const newBlock = () => ({ task: "", start: "", end: "", fields: [], field: "", shed: false });
+const newBlock = () => ({ task: "", start: "", end: "", fields: [], field: "", shed: false, memo: "" });
 
 export function createUnifiedPlan(family, parts, blocks, memo, reporter = "", off = false, reason = "", source = "direct", attendance = null, familyRecipients = []) {
   const all = [...family, ...parts];
@@ -30,6 +30,9 @@ export function createUnifiedPlan(family, parts, blocks, memo, reporter = "", of
   if (parts.length && attendance && !off && !timed) throw new Error("各パートの作業参加時間を確認してください。");
   const validated = blocks.map(block => {
     if (!block.task.trim()) throw new Error("作業内容を入力してください。");
+    if (block.memo !== undefined && (typeof block.memo !== "string" || block.memo.length > 2000)) {
+      throw new Error("作業メモは2000文字以内で入力してください。");
+    }
     if ((block.start || block.end) && (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(block.start)
       || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(block.end) || block.start >= block.end)) {
       throw new Error("時刻は開始・終了を両方入力し、終了を開始より後にしてください。");
@@ -37,6 +40,7 @@ export function createUnifiedPlan(family, parts, blocks, memo, reporter = "", of
     return {
       task: block.task.trim(), start: block.start, end: block.end,
       fields: [...block.fields], field: "", shed: Boolean(block.shed),
+      ...(block.memo?.trim() ? { memo: block.memo.trim() } : {}),
       ...(timed ? { participation: Object.fromEntries(parts.map(name => [name, structuredClone(block.participation[name])])) } : {}),
       ...(parts.length && family.length ? { companions: (block.companions || family).filter(name => family.includes(name)) } : {}),
     };
@@ -228,6 +232,7 @@ function renderBlocks() {
     <button type="button" class="secondary-btn" data-task="${index}">作業内容を選択</button>
     <p>${escape(block.task || "未選択")}</p>
     <label>作業内容（自由入力・修正）<input class="form-input" data-block="${index}" data-key="task" value="${escape(block.task)}" maxlength="200"></label>
+    <label>この作業のメモ <textarea class="form-textarea" data-block="${index}" data-key="memo" maxlength="2000">${escape(block.memo || "")}</textarea></label>
     <details${selectedParts.length || block.start || block.fields.length || block.shed ? " open" : ""}><summary>時間・圃場${mixed ? "（作業全体と各人の参加時間）" : selectedParts.length ? "（パートの時間は勤務内）" : "（任意）"}</summary>
       ${times}
       <label>${mixed ? "作業全体の開始" : "開始"} <input type="time" class="form-input" data-block="${index}" data-key="start" value="${escape(block.start)}"${bounds}></label>
@@ -287,7 +292,7 @@ function communicationPlanSections(plan) {
     "圃場・集合場所": blocks.map(block => [block.fields || (block.field ? [block.field] : []), Boolean(block.shed)]),
     "作業形態・連絡係": [plan.kind || "1", plan.reporter || ""],
     "中止・中止理由": [plan.off, plan.off_reason || ""],
-    "メモ・予定の補足": [plan.memo || "", Boolean(plan.manual_text), plan.message || ""],
+    "メモ・予定の補足": [plan.memo || "", blocks.map(block => block.memo || ""), Boolean(plan.manual_text), plan.message || ""],
   };
 }
 export function communicationHistoryGroups(communications) {
@@ -332,6 +337,7 @@ function communicationSnapshotHtml(event) {
       ${Object.entries(item.plan.attendance || {}).map(([name, ranges]) =>
         `<p>${escape(name)} 出退勤：${ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("・")}</p>`).join("")}
       ${item.plan.blocks.map(block => `<p>${block.start && block.end ? `${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}${block.shed ? "（作業場集合）" : ""}${block.companions?.length ? `（共同作業：${escape(block.companions.join("・"))}）` : ""}</p>
+        ${block.memo ? `<p style="white-space:pre-wrap">作業メモ：${escape(block.memo)}</p>` : ""}
         ${Object.entries(block.participation || {}).map(([name, ranges]) => `<p class="plan-note">${escape(name)} 参加：${ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("・")}</p>`).join("")}`).join("")}
       ${item.plan.memo ? `<p>メモ：${escape(item.plan.memo)}</p>` : ""}</div>`).join("")}
     <p class="plan-note">コピー・送信時点の文面（共通の注意事項・手修正を含みます）</p><pre>${escape(event.message)}</pre></details>`;
@@ -366,8 +372,8 @@ function renderSaved() {
     return `<article class="saved-plan"><h3>${escape(participants.join("・"))}</h3>
       ${hasRecipients || plan.last_communication ? `<p class="plan-note">${plan.last_communication ? `${sent ? sentLabel : "連絡用にコピー済み"}${plan.communication_changed ? "・連絡後に変更あり" : ""}` : "連絡前"}</p>` : ""}
       ${plan.off ? `<p>中止${plan.off_reason ? `：${escape(plan.off_reason)}` : ""}</p>` : ""}
-      ${plan.blocks.map(block => `<p>${block.start && block.end ? `${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}</p>`).join("")}
-      ${plan.memo ? `<p>${escape(plan.memo)}</p>` : ""}
+      ${plan.blocks.map(block => `<p>${block.start && block.end ? `${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}</p>${block.memo ? `<p style="white-space:pre-wrap">作業メモ：${escape(block.memo)}</p>` : ""}`).join("")}
+      ${plan.memo ? `<p style="white-space:pre-wrap">予定全体のメモ：${escape(plan.memo)}</p>` : ""}
       <div class="plan-actions"><button type="button" class="secondary-btn" data-edit="${escape(id)}">編集</button>
         <button type="button" class="secondary-btn" data-off="${escape(id)}">${plan.off ? "中止を解除" : "中止にする"}</button>
         <button type="button" class="secondary-btn" data-delete="${escape(id)}"${sent ? " disabled" : ""}>削除</button>
@@ -683,6 +689,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     event.preventDefault();
     try {
       validateParticipants();
+      if (blocks.some(block => block.memo?.trim()) && record.block_memo_support !== true) {
+        throw new Error("作業メモの保存に対応したAPIへ更新が必要です。");
+      }
       if (selectedParts.length && !el("plan-off").checked) {
         if (record.time_support !== true) throw new Error("勤務時間保存に対応したAPIへ更新が必要です。");
         const current = sequence, date = loadedDate;

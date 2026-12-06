@@ -3,9 +3,9 @@ import { showSaveResult } from "/common/save-modal.js?v=20261105-result-1";
 import { renderHeader } from "/common/header.js?v=1.1";
 import { hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { formatLocalYmd, parseDateInputLocal } from "/common/date-utils.js?v=1";
-import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261104-time-1";
+import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261201-task-memo-1";
 import { loadPlanWorkers } from "/common/work-plan-form.js?v=20261104-modal-1";
-import { communicationIssues, messageGroups, buildGroupMessage, checkMessageGroup, groupCommunicationState, recordGroupCopy } from "./message-plan.js?v=20261108-date-1";
+import { communicationIssues, messageGroups, buildGroupMessage, checkMessageGroup, groupCommunicationState, recordGroupCopy } from "./message-plan.js?v=20261201-task-memo-1";
 import { initLineMessaging, decorateLineCards, refreshLineState, renderTemplateRecipients, loadTemplateHistory } from "./line.js?v=20261120-plan-card-copy-1";
 
 const PRESIGN_URL = "https://7bx9hgk4d1.execute-api.ap-northeast-1.amazonaws.com/prod/presign";

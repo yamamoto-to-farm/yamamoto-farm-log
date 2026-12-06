@@ -43,6 +43,15 @@ test("messages come from saved plans without including family names or implying 
   assert.match(context.buildPlanMessage({ ...plan, kind: "2", reporter: "パートA" }, "2026-11-04"), /連絡係はパートA/);
   assert.match(context.buildPlanMessage({ ...plan, kind: "3" }, "2026-11-04"), /1人での作業/);
 });
+test("task memos appear with their own tasks and the overall memo remains separate", () => {
+  const context = load("message-plan.js");
+  const message = context.buildPlanMessage({ ...plan, memo: "雨天時は連絡",
+    blocks: [{ ...plan.blocks[0], memo: "株元に注意" },
+      { ...plan.blocks[0], task: "収穫", memo: "小さい玉は残す" }] }, "2026-11-04");
+  assert.match(message, /作業：草とり\n・メモ：株元に注意/);
+  assert.match(message, /作業：収穫\n・メモ：小さい玉は残す/);
+  assert.match(message, /雨天時は連絡/);
+});
 test("communication requires recipients, paired time and field or meeting point", () => {
   const { communicationIssues: issues } = load("message-plan.js");
   assert.ok(issues({ ...plan, recipients: [] }).length);

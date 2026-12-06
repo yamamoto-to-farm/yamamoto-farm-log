@@ -72,6 +72,7 @@ function plannedBlockHtml(block, workers, logs, off = false, references = []) {
   const time = block.start && block.end ? `${escape(block.start)}〜${escape(block.end)}` : "時間未指定";
   return `<div class="planned-work-block"><h3>${escape(block.task)}${fields ? `｜${escape(fields)}` : ""}</h3>
     <p>${time}${block.shed ? "（作業場集合）" : ""}</p><p>作業者：${escape(workers.join("・"))}</p>
+    ${block.memo ? `<p style="white-space:pre-wrap">作業メモ：${escape(block.memo)}</p>` : ""}
     ${off ? "" : `<p class="planned-work-related">${result}</p>`}</div>`;
 }
 
@@ -121,6 +122,7 @@ export async function fetchWorkPlanRecord(date) {
   const validPlan = plan => plan && typeof plan.off === "boolean" && Array.isArray(plan.blocks)
     && (plan.attendance === undefined || validTimeMap(plan.attendance))
     && plan.blocks.every(block => block && typeof block.task === "string"
+      && (block.memo === undefined || (typeof block.memo === "string" && block.memo.length <= 2000))
       && (block.participation === undefined || validTimeMap(block.participation))
       && (block.fields === undefined || (Array.isArray(block.fields) && block.fields.every(field => typeof field === "string")))
       && (block.companions === undefined || (Array.isArray(block.companions) && block.companions.every(name => typeof name === "string"))));

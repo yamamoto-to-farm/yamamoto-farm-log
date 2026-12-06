@@ -1,4 +1,4 @@
-import { fetchWorkPlanRecord } from "/diary/planned-work.js?v=20261104-task-1";
+import { fetchWorkPlanRecord } from "/diary/planned-work.js?v=20261201-task-memo-1";
 import { hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { formatLocalYmd } from "/common/date-utils.js?v=1";
 
@@ -13,7 +13,8 @@ function topPlanBlocksHtml(plan, fallbackWorkers = []) {
     const participants = [...new Set([...(plan.names || fallbackWorkers), ...(block.companions || [])])];
     return `<h3>${escape(block.task)}${fields ? `｜${escape(fields)}` : ""}</h3>
       <p>${block.start && block.end ? `${escape(block.start)}〜${escape(block.end)}` : "時間未指定"}</p>
-      <p>作業者：${escape(participants.join("・"))}</p>${cancelled}`;
+      <p>作業者：${escape(participants.join("・"))}</p>
+      ${block.memo ? `<p style="white-space:pre-wrap">作業メモ：${escape(block.memo)}</p>` : ""}${cancelled}`;
   }).join("");
 }
 

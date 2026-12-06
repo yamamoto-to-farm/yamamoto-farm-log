@@ -67,6 +67,14 @@ test("top escapes plans and distinguishes empty plans, cancellation and API erro
   assert.match(nodes["top-plan-body"].innerHTML, /草とり/);
 });
 
+test("top shows escaped task memos with each work item", () => {
+  const { context } = screen();
+  const html = context.topPlansHtml({}, { test: { ...plan, names: ["担当A"],
+    blocks: [{ ...plan.blocks[0], memo: "<注意>\nゆっくり" }] } });
+  assert.match(html, /作業メモ：&lt;注意&gt;\nゆっくり/);
+  assert.doesNotMatch(html, /<注意>/);
+});
+
 test("top ignores slow old dates and preserves selected day across login", async () => {
   let finish;
   const { context, nodes, buttons, start } = screen("admin", {

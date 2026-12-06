@@ -314,6 +314,9 @@ def validate_work_plan(plan):
             "task": plan_text(block.get("task"), "作業内容", 200, False),
             "shed": shed,
         }
+        memo = plan_text(block.get("memo", ""), "作業メモ", 2000)
+        if memo:
+            item["memo"] = memo
         if fields is not None:
             item["fields"] = fields
         if "companions" in block:
@@ -572,7 +575,8 @@ def work_plans_route(event, bucket, prefix, claims):
     if event["routeKey"] == "GET /shift/work-plans":
         date = plan_date((event.get("queryStringParameters") or {}).get("date"))
         record, revision = read_work_plans(bucket, f"{prefix}work-plans/{date}.json", date)
-        return response(200, {"date": date, "revision": revision, "time_support": True, "data": record})
+        return response(200, {"date": date, "revision": revision, "time_support": True,
+                              "block_memo_support": True, "data": record})
     raw = event.get("body") or ""
     try:
         if event.get("isBase64Encoded"):

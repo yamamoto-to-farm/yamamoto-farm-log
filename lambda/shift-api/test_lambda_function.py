@@ -414,6 +414,34 @@ class WorkPlanTests(unittest.TestCase):
         self.assertEqual(body["data"]["people"], {})
         fake_s3.put_object.assert_not_called()
 
+    def test_task_memos_survive_save_history_and_validate_inputs(self):
+        self.plan["blocks"][0]["memo"] = "  株元に注意\nゆっくり  "
+        status, result = self.request()
+        self.assertEqual(status, 200, result)
+        identifier = result["id"]
+        saved = self.saved()
+        self.assertEqual(saved["plans"][identifier]["blocks"][0]["memo"], "株元に注意\nゆっくり")
+        self.assertEqual(saved["people"]["担当A"]["blocks"][0]["memo"], "株元に注意\nゆっくり")
+        self.stored(saved)
+        status, result = self.request(body={
+            "date": "2026-11-02", "revision": self.revision, "operation": "communicate",
+            "id": identifier, "plan_revision": saved["plans"][identifier]["updated_at"],
+            "message": "作業の連絡", "recipients": ["担当A", "担当B"],
+        })
+        self.assertEqual(status, 200, result)
+        history = self.saved()["communications"][0]
+        self.assertEqual(history["plan"]["blocks"][0]["memo"], "株元に注意\nゆっくり")
+        self.stored(self.saved())
+        self.assertEqual(self.request("GET /shift/work-plans")[0], 200)
+        for invalid in (None, 42, "a" * 2001):
+            with self.subTest(invalid=invalid):
+                plan = copy.deepcopy(self.plan)
+                plan["blocks"][0]["memo"] = invalid
+                fake_s3.put_object.reset_mock()
+                status, _ = self.request(body={"date": "2026-11-02", "revision": self.revision, "plan": plan})
+                self.assertEqual(status, 400)
+                fake_s3.put_object.assert_not_called()
+
     def test_new_plan_saves_group_per_person_with_conditional_creation(self):
         self.plan["message"] = "\n編集した文面\n"
         status, body = self.request()
@@ -950,8 +978,9 @@ class CommunicationTests(unittest.TestCase):
         self.stored(saved)
         status, result = self.request("GET /shift/work-plans")
         self.assertEqual(status, 200)
-        self.assertEqual(set(result), {"date", "revision", "time_support", "data"})
+        self.assertEqual(set(result), {"date", "revision", "time_support", "block_memo_support", "data"})
         self.assertTrue(result["time_support"])
+        self.assertTrue(result["block_memo_support"])
         self.assertEqual(set(result["data"]), {"date", "plans", "people", "updated_at", "communications"})
         self.assertEqual(result["data"], saved)
         self.assertEqual(result["data"]["people"]["担当A"]["entries"][0]["last_communication"], last)

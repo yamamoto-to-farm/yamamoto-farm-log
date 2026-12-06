@@ -73,6 +73,16 @@ test("plans present neutral references per person, cancellation and safe escaped
   assert.doesNotMatch(cancelled, /<script>|<img>|<svg>|関連する/);
 });
 
+test("diary shows each task memo safely beside its task", () => {
+  const { plannedWorkHtml: render } = load();
+  const html = render({}, [], { test: { ...plan, names: ["担当A"], blocks: [
+    { ...block, memo: "<注意>\nゆっくり" }, { ...block, task: "収穫", memo: "小さい玉は残す" }
+  ] } });
+  assert.match(html, /作業メモ：&lt;注意&gt;\nゆっくり/);
+  assert.match(html, /作業メモ：小さい玉は残す/);
+  assert.doesNotMatch(html, /<注意>/);
+});
+
 test("family plans match optional multiple fields and distinguish herbicide from mowing", () => {
   const { relatedPlanLogs: match, plannedWorkHtml: render } = load();
   const herbicide = { task: "除草剤散布", fields: [], start: "", end: "" };

@@ -37,7 +37,9 @@ export function buildPlanMessage(plan, date, envelope = true) {
       if (block.shed) lines.push("・作業場集合");
       const fields = block.fields || (block.field ? [block.field] : []);
       if (fields.length) lines.push(`・畑「${fields.join("・")}」`);
-      lines.push(`・作業：${block.task}`, "");
+      lines.push(`・作業：${block.task}`);
+      if (block.memo) lines.push(`・メモ：${block.memo}`);
+      lines.push("");
     }
     if (plan.kind === "2") {
       lines.push("パートさんのみでの作業です。", `連絡係は${plan.reporter}さんにお願いします。`,

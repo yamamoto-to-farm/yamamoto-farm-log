@@ -17,6 +17,23 @@ function load(file, deps = {}) {
   return context;
 }
 const block = { task: "耕起", fields: [], start: "", end: "", shed: false };
+test("task memos survive plan creation and editing separately from the overall memo", () => {
+  const { context, nodes } = screen();
+  const plan = context.createUnifiedPlan(["家族A"], [], [
+    { ...block, memo: "  石に注意\nゆっくり  " },
+    { ...block, task: "収穫", memo: "小さい玉は残す" }
+  ], "全体の連絡");
+  assert.equal(plan.blocks[0].memo, "石に注意\nゆっくり");
+  assert.equal(plan.blocks[1].memo, "小さい玉は残す");
+  assert.equal(plan.memo, "全体の連絡");
+  context.testPlan = plan;
+  vm.runInContext(`record={data:{plans:{test:testPlan}}};
+    workerMaster=[{display:"家族A",role:"family"}];cleanSnapshot=snapshot();editPlan("test");`, context);
+  assert.match(nodes["plan-blocks"].innerHTML, /石に注意\nゆっくり/);
+  assert.match(nodes["plan-blocks"].innerHTML, /小さい玉は残す/);
+  assert.equal(nodes["plan-memo"].value, "全体の連絡");
+  assert.equal(context.createUnifiedPlan(["家族A"], [], [block], "").blocks[0].memo, undefined);
+});
 test("unified plans cover family-only, part-only, mixed groups and multiple optional-time tasks", () => {
   const { createUnifiedPlan: create } = load("schedule/daily-plan/daily-plan.js");
   const family = create(["家族A"], [], [block], "");
@@ -156,6 +173,30 @@ function screen(deps = {}) {
   });
   return { context, nodes };
 }
+test("task memos cannot be silently saved through an older API", async () => {
+  const handlers = {};
+  const writes = [];
+  const { context, nodes } = screen({
+    window: { currentRole: "admin", addEventListener(name, fn) { handlers[name] = fn; } },
+    verifyLocalAuth: async () => true, renderHeader() {},
+    location: { search: "?date=2026-11-04" },
+    parseDateInputLocal: () => null, formatLocalYmd: () => "2026-11-04",
+    writeWorkPlan: async request => { writes.push(request); }
+  });
+  for (const id of ["select-workers", "add-block", "cancel-edit", "reload", "load-shift", "refresh-shift"]) {
+    nodes[id] = {};
+  }
+  await handlers.DOMContentLoaded();
+  vm.runInContext('selectedFamily=["家族A"];blocks=[{task:"収穫",start:"",end:"",fields:[],shed:false,memo:"注意"}];', context);
+  nodes["plan-kind"].value = "family";
+  await nodes["plan-form"].onsubmit({ preventDefault() {} });
+  assert.equal(writes.length, 0);
+  assert.match(nodes.status.textContent, /作業メモ.*API/);
+  vm.runInContext("record.block_memo_support=true;", context);
+  await nodes["plan-form"].onsubmit({ preventDefault() {} });
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].plan.blocks[0].memo, "注意");
+});
 test("legacy multi-block plans are editable without losing scoped participants", () => {
   const { context, nodes } = screen();
   context.oldPlan = { source: "message", names: ["パートA"], memo: "", kind: "1", off: false,
@@ -277,6 +318,7 @@ test("history compares meaningful plan contents rather than revision or metadata
     ["作業形態・連絡係", p => { p.kind = "2"; p.reporter = "A"; }],
     ["中止・中止理由", p => { p.off = true; p.off_reason = "雨天"; }],
     ["メモ・予定の補足", p => { p.memo = "注意"; }],
+    ["メモ・予定の補足", p => { p.blocks[0].memo = "株元に注意"; }],
   ];
   for (const [label, change] of cases) {
     const updated = structuredClone(plan);

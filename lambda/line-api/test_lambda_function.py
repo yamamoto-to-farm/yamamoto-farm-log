@@ -330,6 +330,18 @@ class LineApiTests(unittest.TestCase):
             self.assertIn("confirmed_at", result)
         self.assertEqual(len(self.get("private", f"shift/work-plans/{DATE}.json")["communications"]), 1)
 
+    def test_delivery_preserves_task_memo_in_the_sent_snapshot(self):
+        self.current["blocks"][0]["memo"] = "株元に注意"
+        self.save_plans()
+        job = self.ready()
+        self.assertEqual(self.send(job)[0], 200)
+        status, result = self.send(job, NAMES[1])
+        self.assertEqual(status, 200, result)
+        self.assertTrue(result["recorded"])
+        record = self.get("private", f"shift/work-plans/{DATE}.json")
+        self.assertEqual(record["plans"]["p1"]["blocks"][0]["memo"], "株元に注意")
+        self.assertEqual(record["communications"][0]["plan"]["blocks"][0]["memo"], "株元に注意")
+
     def test_auth_is_checked_and_worker_is_rejected(self):
         for claims, expected in (({}, 401), ({**self.claims, "token_use": "id"}, 401),
                                  ({**self.claims, "cognito:groups": "[worker]"}, 403)):
