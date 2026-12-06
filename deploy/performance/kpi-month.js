@@ -1,6 +1,8 @@
 import { loadJSON } from "/common/json.js?v=1.1";
 import { loadCSV } from "/common/csv.js?v=1.1";
 import { safeFileName } from "/common/utils.js?v=1.1";
+import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261206-1";
+import { showInfoModal } from "/common/showInfoModal.js?v=1";
 import { calcAreaTanFromSummaryPlanting } from "./kpi-utils.js?v=20261001-1";
 import { analyzeSales, groupDailyEntries, validateLotRefs } from "/sales/sales-logic.js?v=20261125-1";
 import { salesApi, openSettlementPdf } from "/sales/sales-api.js?v=20261125-1";
@@ -182,7 +184,18 @@ async function renderPeriod(from, to) {
     td(row, button);
     td(row, link(planting.variety || "-", `/varieties/index.html?variety=${encodeURIComponent(planting.variety || "")}`));
     td(row, link(planting.field || "-", `/fields/index.html?field=${encodeURIComponent(planting.field || "")}`));
-    td(row, area.toFixed(2));
+    const areaButton = document.createElement("button");
+    areaButton.type = "button";
+    areaButton.className = "kpi-area-button";
+    areaButton.textContent = area.toFixed(2);
+    areaButton.setAttribute("aria-label", `${planting.variety || "作付け"}の定植情報を表示（面積 ${area.toFixed(2)} 反）`);
+    areaButton.addEventListener("click", () => {
+      showPlantingDetailModal(summary.plantingRef || ref).catch(error => {
+        console.error("[kpi] planting detail failed", error);
+        el("sales-status").textContent = `定植情報を表示できません：${error.message}`;
+      });
+    });
+    td(row, areaButton);
     td(row, format(lot.kg));
     td(row, format(lot.units));
     lot.dates.sort();
@@ -223,6 +236,10 @@ async function init() {
   try {
     const [from, to] = initialPeriod();
     let activeFrom = from, activeTo = to;
+    el("kpi-area-help").addEventListener("click", () => showInfoModal(
+      "面積（反）の見方",
+      "<p>対象期間に出荷記録がある作付けの定植面積です。定植時の株数・株間・畝間から算出します。</p><p>同じ作付けに対象期間内の出荷が複数回あっても、面積はロットごとに1回だけ合計します。破棄株数は差し引きません。</p>"
+    ));
     el("period-from").value = from;
     el("period-to").value = to;
     [weights, index] = await Promise.all([loadCSV("/logs/weight/all.csv"), loadJSON("/data/summary-index.json")]);

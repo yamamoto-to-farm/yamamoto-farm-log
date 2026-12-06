@@ -42,9 +42,11 @@ async function waitFor(predicate) {
 }
 
 function startPage(salesRequest) {
+  const detailRefs = [];
+  const infoModals = [];
   const elements = Object.fromEntries([
     "period-from", "period-to", "sales-login", "sales-status", "month-title",
-    "apply-period", "kpi-month-body", "kpi-month-total",
+    "apply-period", "kpi-area-help", "kpi-month-body", "kpi-month-total",
   ].map(id => [id, new Element()]));
   const rows = [
     { shippingDate: "2026-11-08", plantingRef: "A", totalWeight: "40", bins: "1" },
@@ -64,9 +66,11 @@ function startPage(salesRequest) {
     console: { error() {}, warn() {} },
     loadCSV: async () => rows,
     loadJSON: async path => path.includes("summary-index")
-      ? { A: { 2026: ["A.json"] } } : { planting: { field: "A", variety: "X" } },
+      ? { A: { 2026: ["A.json"] } } : { plantingRef: "A", planting: { field: "A", variety: "X" } },
     safeFileName: value => String(value || ""),
     calcAreaTanFromSummaryPlanting: () => 1,
+    showPlantingDetailModal: ref => { detailRefs.push(ref); return Promise.resolve(); },
+    showInfoModal: (title, html) => infoModals.push({ title, html }),
     hasSession: () => true,
     login: async () => {},
     salesApi: () => salesRequest,
@@ -84,7 +88,7 @@ function startPage(salesRequest) {
     .replace(/^import .*;\s*$/gm, "")
     .replace(/init\(\);\s*$/, "globalThis.finished = init();");
   vm.runInContext(source, context);
-  return { elements, finished: context.finished };
+  return { elements, finished: context.finished, detailRefs, infoModals };
 }
 
 test("KPI renders before sales loads and preserves period and expanded lot after update", async () => {
@@ -120,4 +124,24 @@ test("sales failure keeps harvest visible and reports unavailable sales", async 
   assert.equal(row.children[4].textContent, "60");
   assert.equal(row.children[7].textContent, "未確定");
   assert.match(elements["sales-status"].textContent, /取得できません：通信エラー/);
+});
+
+test("area opens its planting record and the column help explains area totals", async () => {
+  const request = deferred();
+  request.resolve({ reports: [{}] });
+  const { elements, finished, detailRefs, infoModals } = startPage(request.promise);
+  await finished;
+
+  const areaButton = elements["kpi-month-body"].children[0].children[3].children[0];
+  assert.equal(areaButton.textContent, "1.00");
+  areaButton.listeners.click();
+  assert.deepEqual(detailRefs, ["A"]);
+
+  elements["kpi-area-help"].listeners.click();
+  assert.equal(infoModals[0].title, "面積（反）の見方");
+  assert.match(infoModals[0].html, /対象期間に出荷記録がある作付け/);
+  assert.match(infoModals[0].html, /ロットごとに1回だけ/);
+
+  const html = readFileSync(join(__dirname, "..", "deploy", "performance", "kpi-month.html"), "utf8");
+  assert.match(html, /面積（反）<button id="kpi-area-help"/);
 });
