@@ -41,7 +41,7 @@ async function waitFor(predicate) {
   assert.fail("Timed out waiting for KPI rendering");
 }
 
-function startPage(salesRequest) {
+function startPage(salesRequest, { area = 1, bins = "1" } = {}) {
   const detailRefs = [];
   const infoModals = [];
   const elements = Object.fromEntries([
@@ -49,8 +49,8 @@ function startPage(salesRequest) {
     "apply-period", "kpi-area-help", "kpi-month-body", "kpi-month-total",
   ].map(id => [id, new Element()]));
   const rows = [
-    { shippingDate: "2026-11-08", plantingRef: "A", totalWeight: "40", bins: "1" },
-    { shippingDate: "2026-11-09", plantingRef: "A", totalWeight: "20", bins: "1" },
+    { shippingDate: "2026-11-08", plantingRef: "A", totalWeight: "40", bins },
+    { shippingDate: "2026-11-09", plantingRef: "A", totalWeight: "20", bins },
   ];
   const context = vm.createContext({
     Node: Element,
@@ -68,7 +68,7 @@ function startPage(salesRequest) {
     loadJSON: async path => path.includes("summary-index")
       ? { A: { 2026: ["A.json"] } } : { plantingRef: "A", planting: { field: "A", variety: "X" } },
     safeFileName: value => String(value || ""),
-    calcAreaTanFromSummaryPlanting: () => 1,
+    calcAreaTanFromSummaryPlanting: () => area,
     showPlantingDetailModal: ref => { detailRefs.push(ref); return Promise.resolve(); },
     showInfoModal: (title, html) => infoModals.push({ title, html }),
     hasSession: () => true,
@@ -91,13 +91,17 @@ function startPage(salesRequest) {
   return { elements, finished: context.finished, detailRefs, infoModals };
 }
 
+function cellValue(cell) {
+  return cell.children[0]?.textContent || cell.textContent;
+}
+
 test("KPI renders before sales loads and preserves period and expanded lot after update", async () => {
   const request = deferred();
   const { elements, finished } = startPage(request.promise);
   await waitFor(() => elements["kpi-month-body"].children.length === 2);
   assert.match(elements["sales-status"].textContent, /読み込み中/);
   let row = elements["kpi-month-body"].children[0];
-  assert.equal(row.children[4].textContent, "60");
+  assert.equal(cellValue(row.children[4]), "60");
   assert.equal(row.children[7].textContent, "読込中");
   row.children[0].children[0].listeners.click();
 
@@ -107,7 +111,7 @@ test("KPI renders before sales loads and preserves period and expanded lot after
   request.resolve({ reports: [{}] });
   await finished;
   row = elements["kpi-month-body"].children[0];
-  assert.equal(row.children[4].textContent, "40");
+  assert.equal(cellValue(row.children[4]), "40");
   assert.equal(row.children[7].textContent, "2,000円");
   assert.equal(row.children[0].children[0].attributes["aria-expanded"], "true");
   assert.equal(elements["kpi-month-body"].children[1].hidden, false);
@@ -121,7 +125,7 @@ test("sales failure keeps harvest visible and reports unavailable sales", async 
   request.reject(new Error("通信エラー"));
   await finished;
   const row = elements["kpi-month-body"].children[0];
-  assert.equal(row.children[4].textContent, "60");
+  assert.equal(cellValue(row.children[4]), "60");
   assert.equal(row.children[7].textContent, "未確定");
   assert.match(elements["sales-status"].textContent, /取得できません：通信エラー/);
 });
@@ -144,4 +148,38 @@ test("area opens its planting record and the column help explains area totals", 
 
   const html = readFileSync(join(__dirname, "..", "deploy", "performance", "kpi-month.html"), "utf8");
   assert.match(html, /面積（反）<button id="kpi-area-help"/);
+});
+
+test("weight and bin cells open the same selected-period lot analysis", async () => {
+  const request = deferred();
+  request.resolve({ reports: [{}] });
+  const { elements, finished, infoModals } = startPage(request.promise);
+  await finished;
+  const row = elements["kpi-month-body"].children[0];
+
+  row.children[4].children[0].listeners.click();
+  assert.equal(infoModals.length, 1);
+  assert.match(infoModals[0].html, /対象期間：<\/b>2026-11-01 〜 2026-11-26/);
+  assert.match(infoModals[0].html, /出荷重量：<\/b>60 kg/);
+  assert.match(infoModals[0].html, /出荷基数：<\/b>2 基/);
+  assert.match(infoModals[0].html, /反当たり出荷重量：<\/b>60 kg\/反/);
+  assert.match(infoModals[0].html, /反当たり出荷基数：<\/b>2 基\/反/);
+  assert.match(infoModals[0].html, /1基あたり平均重量：<\/b>30 kg\/基/);
+  assert.match(infoModals[0].html, /作付け全期間の合計ではありません/);
+
+  row.children[5].children[0].listeners.click();
+  assert.equal(infoModals.length, 2);
+  assert.equal(infoModals[1].html, infoModals[0].html);
+});
+
+test("lot analysis shows unavailable ratios when area and bin count are zero", async () => {
+  const request = deferred();
+  request.resolve({ reports: [{}] });
+  const { elements, finished, infoModals } = startPage(request.promise, { area: 0, bins: "0" });
+  await finished;
+
+  elements["kpi-month-body"].children[0].children[4].children[0].listeners.click();
+  assert.match(infoModals[0].html, /反当たり出荷重量：<\/b>—/);
+  assert.match(infoModals[0].html, /反当たり出荷基数：<\/b>—/);
+  assert.match(infoModals[0].html, /1基あたり平均重量：<\/b>—/);
 });

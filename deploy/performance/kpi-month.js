@@ -64,6 +64,38 @@ function link(text, path) {
   return anchor;
 }
 
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function showLotAnalysis(ref, planting, from, to, area, lot) {
+  const kgPerTan = area > 0 ? `${format(lot.kg / area)} kg/反` : "—";
+  const unitsPerTan = area > 0 ? `${format(lot.units / area)} 基/反` : "—";
+  const averageWeight = lot.units > 0 ? `${format(lot.kg / lot.units)} kg/基` : "—";
+
+  showInfoModal(
+    "期間内のロット分析",
+    `
+      <p><b>ロット：</b>${escapeHtml(ref)}</p>
+      <p><b>圃場：</b>${escapeHtml(planting.field || "—")}</p>
+      <p><b>品種：</b>${escapeHtml(planting.variety || "—")}</p>
+      <p><b>対象期間：</b>${escapeHtml(from)} 〜 ${escapeHtml(to)}</p>
+      <p><b>出荷重量：</b>${format(lot.kg)} kg</p>
+      <p><b>出荷基数：</b>${format(lot.units)} 基</p>
+      <h3>分析指標</h3>
+      <p><b>反当たり出荷重量：</b>${kgPerTan}</p>
+      <p><b>反当たり出荷基数：</b>${unitsPerTan}</p>
+      <p><b>1基あたり平均重量：</b>${averageWeight}</p>
+      <p>※選択期間内に出荷日がある記録から計算しています。作付け全期間の合計ではありません。</p>
+    `
+  );
+}
+
 function salesText(rows) {
   if (rows.some(row => row.matchStatus === "読込中")) return "読込中";
   const matched = rows.filter(row => row.amount !== null);
@@ -196,8 +228,20 @@ async function renderPeriod(from, to) {
       });
     });
     td(row, areaButton);
-    td(row, format(lot.kg));
-    td(row, format(lot.units));
+    const kgButton = document.createElement("button");
+    kgButton.type = "button";
+    kgButton.className = "kpi-analysis-button";
+    kgButton.textContent = format(lot.kg);
+    kgButton.setAttribute("aria-label", `${planting.variety || "作付け"}の収穫量 ${format(lot.kg)} kg の分析を表示`);
+    kgButton.addEventListener("click", () => showLotAnalysis(ref, planting, from, to, area, lot));
+    td(row, kgButton);
+    const unitsButton = document.createElement("button");
+    unitsButton.type = "button";
+    unitsButton.className = "kpi-analysis-button";
+    unitsButton.textContent = format(lot.units);
+    unitsButton.setAttribute("aria-label", `${planting.variety || "作付け"}の出荷量 ${format(lot.units)} 基の分析を表示`);
+    unitsButton.addEventListener("click", () => showLotAnalysis(ref, planting, from, to, area, lot));
+    td(row, unitsButton);
     lot.dates.sort();
     td(row, lot.dates[0] === lot.dates.at(-1) ? lot.dates[0] : `${lot.dates[0]}〜${lot.dates.at(-1)}`);
     td(row, salesText(entries));

@@ -36,7 +36,8 @@
       outline: 2px solid #bfdbfe;
       outline-offset: 1px;
     }
-    .kpi-area-button {
+    .kpi-area-button,
+    .kpi-analysis-button {
       padding: 0;
       border: 0;
       background: none;
@@ -45,7 +46,8 @@
       text-decoration: underline;
       cursor: pointer;
     }
-    .kpi-area-button:focus-visible {
+    .kpi-area-button:focus-visible,
+    .kpi-analysis-button:focus-visible {
       outline: 2px solid #bfdbfe;
       outline-offset: 2px;
     }
@@ -61,7 +63,7 @@
     if (await verifyLocalAuth()) {
       renderNavbar();
       document.body.style.visibility = "visible";
-      await import("/performance/kpi-month.js?v=20261206-1");
+      await import("/performance/kpi-month.js?v=20261206-2");
     }
   </script>
 
