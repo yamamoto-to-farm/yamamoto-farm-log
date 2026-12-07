@@ -50,7 +50,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   let sortField = "";
   let sortDirection = 1;
 
-  showRetired.addEventListener("change", () => updateRetiredVisibility(list, showRetired.checked, noVisibleUsers));
+  showRetired.addEventListener("click", () => {
+    const pressed = showRetired.getAttribute("aria-pressed") !== "true";
+    showRetired.setAttribute("aria-pressed", String(pressed));
+    updateRetiredVisibility(list, pressed, noVisibleUsers);
+  });
 
   document.getElementById("open-create-user-btn").addEventListener("click", () => {
     createStatus.textContent = "";
@@ -360,7 +364,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
     table.appendChild(tbody);
     list.appendChild(table);
-    updateRetiredVisibility(list, showRetired.checked, noVisibleUsers);
+    updateRetiredVisibility(list, showRetired.getAttribute("aria-pressed") === "true", noVisibleUsers);
     sortRows();
   }
 

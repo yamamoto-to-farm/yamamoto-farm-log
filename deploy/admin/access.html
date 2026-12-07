@@ -40,6 +40,10 @@
     }
     .account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .account-actions button { margin: 0; white-space: normal; }
+    .account-list-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+    .recent-page .card .account-list-header h2 { margin: 0; }
+    .account-list-header button { margin-left: auto; }
+    .account-list-header button[aria-pressed="true"] { background: #2f855a; border-color: #2f855a; color: #fff; }
     .account-sort-button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
     .account-sort-button:focus-visible { outline: 2px solid #287b52; outline-offset: 3px; }
     .account-mobile-sort { display: none; }
@@ -129,10 +133,12 @@
       </form>
     </dialog>
     <section class="card" aria-labelledby="user-list-title">
-      <h2 id="user-list-title">Cognitoアカウント</h2>
+      <div class="account-list-header">
+        <h2 id="user-list-title">Cognitoアカウント</h2>
+        <button id="show-retired-users" class="secondary-btn" type="button" aria-pressed="false">退職済みを表示</button>
+      </div>
       <p class="info-line">権限はCognitoグループから表示しています。Cognitoにあるが従業員プロフィールが未登録のアカウントもここに表示されます。</p>
       <div id="temporary-password-result" aria-live="polite"></div>
-      <label><input id="show-retired-users" type="checkbox" checked> 退職済みを表示</label>
       <p id="no-visible-users" class="info-line" hidden>表示できる従業員がいません。「退職済みを表示」を選択すると退職済みのアカウントを表示できます。</p>
       <div id="account-mobile-sort" class="account-mobile-sort" aria-label="並び替え">
         <span>並び替え：</span>
@@ -144,7 +150,7 @@
     </section>
   </main>
   <div id="modal-container"></div>
-  <script type="module" src="/admin/access.js?v=20261207-employment-3"></script>
+  <script type="module" src="/admin/access.js?v=20261207-employment-4"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>
