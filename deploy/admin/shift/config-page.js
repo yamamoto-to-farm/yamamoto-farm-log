@@ -1,12 +1,12 @@
 import { verifyLocalAuth } from "/common/ui.js";
 import { showSaveResult } from "/common/save-modal.js?v=20261105-result-1";
 import { renderHeader } from "/common/header.js?v=1.1";
+import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
 import { config } from "/photos/config.js";
 import { clearSession, ensureToken, hasSession, login } from "/photos/auth.js?v=20261029-2";
-import { readStaffCard } from "./staff-fields.js?v=1";
 
 const element = (id) => document.getElementById(id);
-const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
+const staffRows = new WeakMap();
 let cfg = null;
 let workers = [];  // 公開 data/workers.json（ログインアカウント台帳・在籍状況）
 
@@ -93,26 +93,17 @@ function collectGlobals(out) {
   out.timetree_calendar_code = element("g-calendar-code").value.trim();
 }
 
-// ───── スタッフ ─────
+// ───── 従業員 ─────
 async function loadWorkers() {
-  try {
-    const response = await fetch(`/data/workers.json?v=${Date.now()}`, { cache: "no-store" });
-    workers = response.ok ? await response.json() : [];
-  } catch {
-    workers = [];
-  }
+  const response = await fetch(`/data/workers.json?v=${Date.now()}`, { cache: "no-store" });
+  if (!response.ok) throw new Error(`従業員一覧を取得できません（${response.status}）。`);
+  const result = await response.json();
+  if (!Array.isArray(result)) throw new Error("従業員一覧の形式が不正です。");
+  workers = result;
 }
 
 function workerByLogin(loginName) {
   return workers.find((w) => w.name === loginName);
-}
-
-// login 未設定のとき、一致キーワードや名前が表示名に含まれるアカウントを推測する
-function guessLogin(member) {
-  const keys = [member.name, ...(member.match || [])].filter(Boolean);
-  const hit = workers.find((w) =>
-    keys.some((k) => (w.display || "").includes(k) || (w.name || "") === k));
-  return hit?.name || "";
 }
 
 function employmentBadge(loginName) {
@@ -121,50 +112,60 @@ function employmentBadge(loginName) {
   if (!worker) return ["⚠ アカウントが見つかりません", "warn"];
   if (worker.active !== false && worker.availableForWork === false) return ["🟡 勤務対象外", "warn"];
   return worker.active === false || worker.employmentStatus === "retired"
-    ? ["🔴 退職済み（このスタッフを削除してください）", "retired"]
+    ? ["🔴 退職済み", "retired"]
     : ["🟢 在籍中", "active"];
 }
 
 function staffCard(member) {
   const card = document.createElement("div");
   card.className = "staff-card";
-  const weekdayBoxes = WEEKDAYS.map((w) =>
-    `<label class="wd"><input type="checkbox" data-field="wd" value="${w}"${(member.fixed_weekdays || []).includes(w) ? " checked" : ""}>${w}</label>`).join("");
-  const latest = Object.entries(member.latest_end || {}).map(([w, t]) => `${w}:${t}`).join(", ");
-  const login = member.login || guessLogin(member);
-  const options = ['<option value="">（未選択）</option>']
-    .concat(workers.map((w) =>
-      `<option value="${w.name}"${w.name === login ? " selected" : ""}>${w.display || w.name}（${w.name}）</option>`))
-    .join("");
-  const [badgeLabel, badgeKind] = employmentBadge(login);
-  card.innerHTML = `
-    <div class="cfg-grid">
-      <label>名前<input data-field="name" type="text" value="${member.name || ""}"></label>
-      <label>時給（円）<input data-field="hourly" type="number" min="1" value="${member.hourly ?? ""}"></label>
-      <label>目安日数<input data-field="target" type="number" min="0" value="${member.target_days ?? ""}"></label>
-      <label class="cfg-check"><input data-field="protected" type="checkbox"${member.protected ? " checked" : ""}>優先（希望どおりを優先）</label>
-    </div>
-    <div class="cfg-row"><span class="cfg-label">決まった曜日</span>${weekdayBoxes}</div>
-    <div class="cfg-grid">
-      <label>一致キーワード（カンマ区切り）<input data-field="match" type="text" value="${(member.match || []).join(", ")}"></label>
-      <label>終了の上限（例: 日:15:00, 月:15:00）<input data-field="latest" type="text" value="${latest}"></label>
-      <label>入れない日（毎月・カンマ区切り）<input data-field="unavailable" type="text" value="${(member.unavailable_days_of_month || []).join(", ")}"></label>
-    </div>
-    <div class="cfg-row">
-      <span class="cfg-label">ログイン連携</span>
-      <select data-field="login" class="login-select">${options}</select>
-      <span class="emp-badge ${badgeKind}" data-field="badge">${badgeLabel}</span>
-    </div>
-    <button type="button" class="danger-btn cfg-remove">このスタッフを削除</button>`;
-  card.querySelector('[data-field="login"]').addEventListener("change", (event) => {
-    const [label, kind] = employmentBadge(event.target.value);
-    const badge = card.querySelector('[data-field="badge"]');
-    badge.textContent = label;
+  staffRows.set(card, member);
+  const row = document.createElement("div");
+  row.className = "cfg-employee-row";
+  const name = document.createElement("span");
+  name.className = "cfg-employee-name";
+  name.textContent = member.name;
+  const label = document.createElement("label");
+  label.className = "cfg-label";
+  label.textContent = "ログイン連携";
+  const select = document.createElement("select");
+  select.className = "login-select";
+  select.dataset.field = "login";
+  select.setAttribute("aria-label", `${member.name}のログイン連携`);
+  const addOption = (value, text) => {
+    const option = document.createElement("option");
+    option.value = value;
+    option.textContent = text;
+    select.appendChild(option);
+  };
+  addOption("", "（未選択）");
+  if (member.login && !workerByLogin(member.login)) {
+    addOption(member.login, `${member.login}（アカウントが見つかりません）`);
+  }
+  for (const worker of workers) addOption(worker.name, `${worker.display || worker.name}（${worker.name}）`);
+  select.value = member.login || "";
+  label.appendChild(select);
+  const badge = document.createElement("span");
+  badge.dataset.field = "badge";
+  const updateBadge = () => {
+    const [text, kind] = employmentBadge(select.value);
+    badge.textContent = text;
     badge.className = `emp-badge ${kind}`;
+  };
+  updateBadge();
+  select.addEventListener("change", updateBadge);
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.className = "danger-btn cfg-remove";
+  remove.textContent = "シフト対象から外す";
+  remove.addEventListener("click", () => {
+    if (confirm(`「${member.name}」をシフト対象から外しますか？\n（「保存する」を押すまで確定しません）`)) card.remove();
   });
-  card.querySelector(".cfg-remove").addEventListener("click", () => {
-    if (confirm(`「${card.querySelector('[data-field="name"]').value}」を削除しますか？`)) card.remove();
-  });
+  row.appendChild(name);
+  row.appendChild(label);
+  row.appendChild(badge);
+  row.appendChild(remove);
+  card.appendChild(row);
   return card;
 }
 
@@ -176,7 +177,7 @@ function renderStaff() {
 
 function collectStaff() {
   return [...element("staff-list").querySelectorAll(".staff-card")].map(card => ({
-    ...readStaffCard(card),
+    ...staffRows.get(card),
     login: card.querySelector('[data-field="login"]').value || "",
   }));
 }
@@ -184,6 +185,8 @@ function collectStaff() {
 // ───── 読み込み・保存 ─────
 async function load() {
   status("読み込み中…");
+  element("retry-load").hidden = true;
+  element("config-area").hidden = true;
   await loadWorkers();
   cfg = await api("/shift/config");
   if (typeof cfg._revision !== "string" || !cfg._revision) {
@@ -195,26 +198,31 @@ async function load() {
   status("");
 }
 
-// 在籍状況（workers.json）との同期：退職済みに紐づくスタッフをカードから外す
+function reportLoadError(error) {
+  status(error.message, true);
+  element("retry-load").hidden = false;
+}
+
+// 在籍状況（workers.json）との同期：退職済みに紐づく従業員を一覧から外す
 function syncEmployment() {
   const cards = [...element("staff-list").querySelectorAll(".staff-card")];
   const unlinked = [];
   const targets = cards.filter((card) => {
     const loginName = card.querySelector('[data-field="login"]').value;
     if (!loginName) {
-      unlinked.push(card.querySelector('[data-field="name"]').value);
+      unlinked.push(staffRows.get(card).name);
       return false;
     }
     const worker = workerByLogin(loginName);
     return worker?.active === false || worker?.employmentStatus === "retired";
   });
   if (!targets.length) {
-    alert("退職済みのスタッフはいません。在籍状況と一致しています。"
+    alert("退職済みの従業員はいません。在籍状況と一致しています。"
       + (unlinked.length ? `\n※未紐づけ: ${unlinked.join("、")}（ログイン連携を設定すると自動で判定できます）` : ""));
     return;
   }
-  const names = targets.map((card) => card.querySelector('[data-field="name"]').value).join("、");
-  if (!confirm(`退職済みの ${names} をスタッフから外しますか？\n（「保存する」を押すまで確定しません）`)) return;
+  const names = targets.map((card) => staffRows.get(card).name).join("、");
+  if (!confirm(`退職済みの ${names} をシフト対象から外しますか？\n（「保存する」を押すまで確定しません）`)) return;
   for (const card of targets) card.remove();
   element("save-result").textContent = `🔄 ${names} を外しました。「保存する」で確定してください。`;
 }
@@ -240,8 +248,8 @@ async function save() {
     }
     out._revision = result.revision;
     cfg = out;
-    element("save-result").textContent = `✅ 保存しました（スタッフ${result.staff}人）。`;
-    await showSaveResult(`設定を保存しました（スタッフ${result.staff}人）。`);
+    element("save-result").textContent = `✅ 保存しました（従業員${result.staff}人）。`;
+    await showSaveResult(`設定を保存しました（従業員${result.staff}人）。`);
     await offerRegenerate();
   } catch (error) {
     element("save-result").textContent = `⚠ ${error.message}`;
@@ -276,15 +284,13 @@ window.addEventListener("DOMContentLoaded", async () => {
     return;
   }
   renderHeader({ adminPage: true });
+  setupSmartBackButton({ elementId: "config-back", fallbackPath: "/admin/shift/index.html" });
   element("page-area").hidden = false;
-  element("login").addEventListener("click", () => login("/admin/shift/config.html"));
+  element("login").addEventListener("click", () => login(`/admin/shift/config.html${location.search}`));
   element("save").addEventListener("click", save);
-  element("reload").addEventListener("click", () => load().catch((error) => status(error.message, true)));
+  element("reload").addEventListener("click", () => load().catch(reportLoadError));
+  element("retry-load").addEventListener("click", () => load().catch(reportLoadError));
   element("sync-employment").addEventListener("click", syncEmployment);
-  element("add-staff").addEventListener("click", () => {
-    element("staff-list").appendChild(staffCard({ hourly: cfg?.base_hourly ?? 1250, fixed_weekdays: [] }));
-  });
-
   if (!hasSession()) {
     element("login-area").hidden = false;
     return;
@@ -297,6 +303,6 @@ window.addEventListener("DOMContentLoaded", async () => {
       status("");
       return;
     }
-    status(error.message, true);
+    reportLoadError(error);
   }
 });

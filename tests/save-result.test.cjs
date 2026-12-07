@@ -135,11 +135,11 @@ test("shift configuration waits for save acknowledgement before offering regener
     markRegenerated: () => { regenerated = true; },
     saveFixture: async () => {
       if (fail) throw new Error("network error");
-      return { staff: 2 };
+      return { staff: 2, revision: '"v2"' };
     },
   });
   vm.runInContext(strip(read("admin/shift/config-page.js")), context);
-  vm.runInContext("cfg={}; collectGlobals=()=>{}; collectStaff=()=>[]; api=saveFixture; offerRegenerate=async()=>markRegenerated();", context);
+  vm.runInContext("cfg={_revision:'\"v1\"'}; collectGlobals=()=>{}; collectStaff=()=>[]; api=saveFixture; offerRegenerate=async()=>markRegenerated();", context);
   const pending = context.save();
   await new Promise(resolve => setImmediate(resolve));
   assert.match(messages[0], /設定を保存しました/);
@@ -157,4 +157,70 @@ test("shift configuration waits for save acknowledgement before offering regener
   acknowledge();
   await failed;
   assert.equal(nodes.save.disabled, false);
+});
+
+test("shift employee list preserves settings and does not infer a login", () => {
+  function node(tag) {
+    return {
+      tag, children: [], dataset: {}, listeners: {}, value: "", parent: null,
+      set innerHTML(value) { if (value === "") this.children = []; },
+      setAttribute() {},
+      appendChild(child) { child.parent = this; this.children.push(child); },
+      addEventListener(type, fn) { this.listeners[type] = fn; },
+      remove() { this.parent.children = this.parent.children.filter(child => child !== this); },
+      querySelectorAll(selector) {
+        const result = [];
+        function visit(item) {
+          if (selector === ".staff-card" && item.className === "staff-card") result.push(item);
+          if (selector === '[data-field="login"]' && item.dataset.field === "login") result.push(item);
+          item.children.forEach(visit);
+        }
+        this.children.forEach(visit);
+        return result;
+      },
+      querySelector(selector) { return this.querySelectorAll(selector)[0]; },
+    };
+  }
+  const list = node("div");
+  const result = node("p");
+  const context = vm.createContext({
+    window: { addEventListener() {} }, confirm: () => true, alert() {},
+    document: {
+      createElement: node,
+      getElementById: id => ({ "staff-list": list, "save-result": result })[id],
+    },
+  });
+  vm.runInContext(strip(read("admin/shift/config-page.js")), context);
+  vm.runInContext(`workers = [
+    {name:"alice", display:"Alice", active:true},
+    {name:"bob", display:"Bob", active:false}
+  ]; cfg = {staff:[
+    {name:"Alice", hourly:1200, match:["Alice"], login:"", custom:"retained"},
+    {name:"Bob", hourly:1300, match:["Bob"], login:"bob"},
+    {name:"Missing", hourly:1400, login:"missing"}
+  ]}; renderStaff();`, context);
+  const snapshot = () => JSON.parse(JSON.stringify(context.collectStaff()));
+  assert.equal(snapshot()[0].login, "");
+  assert.equal(snapshot()[2].login, "missing");
+  list.children[0].querySelector('[data-field="login"]').value = "alice";
+  assert.deepEqual(snapshot()[0], {
+    name: "Alice", hourly: 1200, match: ["Alice"], login: "alice", custom: "retained",
+  });
+  context.syncEmployment();
+  assert.deepEqual(snapshot().map(item => item.name), ["Alice", "Missing"]);
+});
+
+test("shift configuration return links resolve to the page that opened them", () => {
+  const pages = ["admin/access.html", "admin/shift/index.html"];
+  for (const page of pages) {
+    const html = read(page);
+    const query = html.match(/config\.html\?return=([^"]+)/)[1];
+    const context = vm.createContext({
+      URL, URLSearchParams, document: { referrer: "" },
+      location: { origin: "https://farm.invalid", pathname: "/admin/shift/config.html", search: `?return=${query}`, hash: "" },
+      history: { length: 1 },
+    });
+    vm.runInContext(strip(read("common/navigation-back.js")), context);
+    assert.equal(context.resolveBackTarget().path, `/${page}`);
+  }
 });

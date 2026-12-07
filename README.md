@@ -253,7 +253,9 @@ photos と同じ Cognito ログインに加えて **cognito:groups の admin ま
 - フロントエンド: `deploy/admin/shift/`（`/photos/auth.js` の PKCE ログインを再利用。
   Cognito 側の設定変更は不要）
 - API Lambda: `lambda/shift-api/lambda_function.py`（予定保存の条件付きS3更新用にboto3を同梱）
-- スタッフマスタ編集: `/admin/shift/config.html`（シフト管理ページの「⚙ スタッフ・設定」から）。
+- 全体のシフト設定と従業員連携: `/admin/shift/config.html`（シフト管理ページの「⚙ シフト設定」から）。
+  個別の労働条件は従業員・ログイン管理の「詳細設定」で編集する。未連携・重複の解消、
+  シフト対象からの削除、退職者との同期はシフト設定の従業員一覧でも行える。
   保存は検証つきの `POST /shift/config` で行い、保存前の設定を
   `shift/config-backups/` に自動退避します。認証情報キーが混入しても保存時に除去します。
   反映は次回の自動生成（毎月26日）から。今月分に反映するには生成 Lambda を手動実行します。

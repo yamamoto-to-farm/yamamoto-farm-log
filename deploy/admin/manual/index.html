@@ -48,8 +48,8 @@
         <tbody>
           <tr><td><a href="/admin/shift/index.html">シフト管理</a></td>
             <td>案の確認・予算調整・個別/一括編集・チェックリスト・☁TimeTree再取得・スナップショット（原本）表示</td></tr>
-          <tr><td><a href="/admin/shift/config.html">スタッフ・設定</a></td>
-            <td>時給・決まった曜日・目安日数・在籍状況との同期（退職者を外す）</td></tr>
+          <tr><td><a href="/admin/shift/config.html">シフト設定</a></td>
+            <td>全体の目標・予算、勤務時間のルール、従業員の連携・退職者の同期</td></tr>
           <tr><td><a href="/admin/message/index.html">業務連絡</a></td>
             <td>明日の作業連絡・お休み連絡・毎月の定型文（LINE下書き→コピーして送信）</td></tr>
           <tr><td><a href="/admin/labor/index.html">労務費ダッシュボード</a></td>
@@ -113,14 +113,14 @@
         <li><a href="/admin/labor/index.html">労務費ダッシュボード</a>で月次ふり返り</li>
       </ul>
 
-      <h2>👥 スタッフの追加・退職</h2>
+      <h2>👥 従業員の追加・退職</h2>
       <table>
         <thead><tr><th>場面</th><th>手順</th></tr></thead>
         <tbody>
           <tr><td>採用</td><td>①<a href="/admin/access.html">従業員・ログイン管理</a>でCognitoアカウントを作成し、表示された仮パスワードを本人に別経路で渡す
-            ②<a href="/admin/shift/config.html">スタッフ・設定</a>に追加（時給・曜日・ログイン連携）</td></tr>
+            ②シフト対象の場合は同画面の「詳細設定」からシフト設定を追加（時給・曜日など）</td></tr>
           <tr><td>退職</td><td>①<a href="/admin/access.html">従業員・ログイン管理</a>でCognitoアカウントを停止（プロフィールと作業履歴は保持）
-            ②<a href="/admin/shift/config.html">スタッフ・設定</a>で「🔄 在籍状況と同期」→ 保存</td></tr>
+            ②<a href="/admin/shift/config.html">シフト設定</a>で「🔄 在籍状況と同期」→ 保存</td></tr>
         </tbody>
       </table>
 

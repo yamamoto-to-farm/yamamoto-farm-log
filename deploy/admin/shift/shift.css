@@ -138,7 +138,10 @@
 .cfg-row .wd input { width: auto; padding: 0; margin: 0; }
 .staff-card { border: 1px solid #ddd; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; background: #fcfdfc; }
 .staff-card .cfg-remove { font-size: 0.75rem; padding: 4px 10px; margin-top: 4px; }
-.cfg-actions { display: flex; gap: 10px; margin: 16px 0 8px; }
+.cfg-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 8px; }
+.cfg-section summary { cursor: pointer; }
+.cfg-employee-name { font-weight: 600; }
+.cfg-employee-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
 #save-result { font-size: 0.9rem; }
 .shift-config-link { font-size: 0.85rem; padding: 6px 12px; text-decoration: none; }
 .shift-regen { font-size: 0.85rem; padding: 6px 12px; margin-left: auto; }
