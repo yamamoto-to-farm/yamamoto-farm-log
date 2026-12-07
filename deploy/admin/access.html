@@ -53,10 +53,22 @@
     .detail-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
     .detail-tabs button { margin: 0; }
     .detail-tabs button[aria-selected="true"] { background: #2f855a; border-color: #2f855a; color: white; }
-    .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
-    .detail-grid label { display: grid; gap: 4px; }
-    .detail-grid input { box-sizing: border-box; width: 100%; }
-    .detail-weekdays { display: flex; flex-wrap: wrap; gap: 10px; }
+    .detail-shift-fields { display: grid; gap: 14px; }
+    .detail-shift-fields[hidden] { display: none; }
+    .detail-shift-fields label:not(.detail-check):not(.detail-weekday) { display: grid; gap: 4px; }
+    .detail-shift-fields input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; }
+    .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px; }
+    .detail-check { display: flex; align-items: center; gap: 8px; }
+    .detail-check input { width: auto; padding: 0; margin: 0; flex: 0 0 auto; }
+    .detail-shift-fields fieldset { margin: 0; }
+    .detail-weekdays { display: flex; flex-wrap: wrap; gap: 8px; }
+    .detail-weekday { position: relative; cursor: pointer; }
+    .detail-weekday input { position: absolute; width: 1px; height: 1px; padding: 0; margin: 0; opacity: 0; }
+    .detail-weekday span { display: grid; place-items: center; min-width: 42px; min-height: 42px; border: 1px solid #aeb8c2; border-radius: 6px; background: #fff; }
+    .detail-weekday input:checked + span { background: #2f855a; border-color: #2f855a; color: #fff; }
+    .detail-weekday input:focus-visible + span { outline: 2px solid #287b52; outline-offset: 2px; }
+    .detail-hint { color: #586760; font-size: 13px; }
+    .detail-actions { margin-top: 16px; }
     .detail-status.error { color: #b42318; }
     #detail-password-result code { overflow-wrap: anywhere; }
     #detail-line-code { box-sizing: border-box; width: 100%; min-height: 100px; }
@@ -160,30 +172,30 @@
           <label for="detail-shift-choice">紐づけるスタッフ</label>
           <select id="detail-shift-choice" class="form-input"></select>
         </div>
-        <form id="detail-shift-form" hidden>
+        <form id="detail-shift-form" class="detail-shift-fields" hidden>
+          <label>シフトカレンダー表示名<input class="form-input" data-field="name" aria-describedby="detail-name-hint" required>
+            <span id="detail-name-hint" class="detail-hint">変更すると、既存のシフト編集と対応しなくなる場合があります。</span></label>
           <div class="detail-grid">
-            <label>名前<input class="form-input" data-field="name" required></label>
             <label>時給（円）<input class="form-input" data-field="hourly" type="number" min="1" required></label>
             <label>目安日数<input class="form-input" data-field="target" type="number" min="0" step="1"></label>
           </div>
-          <p><label><input data-field="protected" type="checkbox"> 優先（希望どおりを優先）</label></p>
+          <label class="detail-check"><input data-field="protected" type="checkbox">優先（希望どおりを優先）</label>
           <fieldset><legend>決まった曜日</legend><div class="detail-weekdays">
-            <label><input data-field="wd" type="checkbox" value="月">月</label>
-            <label><input data-field="wd" type="checkbox" value="火">火</label>
-            <label><input data-field="wd" type="checkbox" value="水">水</label>
-            <label><input data-field="wd" type="checkbox" value="木">木</label>
-            <label><input data-field="wd" type="checkbox" value="金">金</label>
-            <label><input data-field="wd" type="checkbox" value="土">土</label>
-            <label><input data-field="wd" type="checkbox" value="日">日</label>
+            <label class="detail-weekday"><input data-field="wd" type="checkbox" value="月"><span>月</span></label>
+            <label class="detail-weekday"><input data-field="wd" type="checkbox" value="火"><span>火</span></label>
+            <label class="detail-weekday"><input data-field="wd" type="checkbox" value="水"><span>水</span></label>
+            <label class="detail-weekday"><input data-field="wd" type="checkbox" value="木"><span>木</span></label>
+            <label class="detail-weekday"><input data-field="wd" type="checkbox" value="金"><span>金</span></label>
+            <label class="detail-weekday"><input data-field="wd" type="checkbox" value="土"><span>土</span></label>
+            <label class="detail-weekday"><input data-field="wd" type="checkbox" value="日"><span>日</span></label>
           </div></fieldset>
-          <div class="detail-grid">
-            <label>一致キーワード（カンマ区切り）<input class="form-input" data-field="match"></label>
-            <label>終了の上限（例: 日:15:00, 月:15:00）<input class="form-input" data-field="latest"></label>
-            <label>入れない日（毎月・カンマ区切り）<input class="form-input" data-field="unavailable"></label>
-          </div>
-          <button type="submit" class="primary-btn">シフト設定を保存</button>
+          <label>一致キーワード（カンマ区切り）<input class="form-input" data-field="match" aria-describedby="detail-match-hint">
+            <span id="detail-match-hint" class="detail-hint">例：山田, やまだ</span></label>
+          <label>終了の上限<input class="form-input" data-field="latest" aria-describedby="detail-latest-hint">
+            <span id="detail-latest-hint" class="detail-hint">例：日:15:00, 月:15:00</span></label>
+          <label>入れない日（毎月・カンマ区切り）<input class="form-input" data-field="unavailable" aria-describedby="detail-unavailable-hint">
+            <span id="detail-unavailable-hint" class="detail-hint">例：5, 15, 25</span></label>
         </form>
-        <button id="detail-shift-reload" type="button" class="secondary-btn">シフト設定を読み直す</button>
       </section>
       <section id="detail-line" role="tabpanel" aria-labelledby="detail-tab-line" hidden>
         <p id="detail-line-status" class="detail-status" role="status" aria-live="polite"></p>
@@ -206,7 +218,11 @@
         <button id="detail-password-reset" type="button" class="primary-btn">仮パスワードを再発行</button>
         <div id="detail-password-result" aria-live="polite"></div>
       </section>
-      <div class="account-dialog-actions"><button id="detail-close" type="button" class="secondary-btn">閉じる</button></div>
+      <div class="account-dialog-actions detail-actions">
+        <button id="detail-shift-reload" type="button" class="secondary-btn">読み直す</button>
+        <button id="detail-shift-save" type="submit" form="detail-shift-form" class="primary-btn" hidden>保存</button>
+        <button id="detail-close" type="button" class="secondary-btn">閉じる</button>
+      </div>
     </dialog>
     <section class="card" aria-labelledby="user-list-title">
       <div class="account-list-header">
@@ -226,7 +242,7 @@
     </section>
   </main>
   <div id="modal-container"></div>
-  <script type="module" src="/admin/access.js?v=20261207-account-cache-1"></script>
+  <script type="module" src="/admin/access.js?v=20261208-detail-layout-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

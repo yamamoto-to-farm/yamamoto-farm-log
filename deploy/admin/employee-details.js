@@ -33,7 +33,7 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
   const choice = el("detail-shift-choice");
   const field = name => form.querySelector(`[data-field="${name}"]`);
   const tabs = ["shift", "line", "password"];
-  let account, cfg, member, selected, dirty, busy;
+  let account, cfg, member, selected, dirty, busy, activeTab;
 
   function notice(tab, message, error = false) {
     const target = el(`detail-${tab}-status`);
@@ -56,12 +56,15 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
   }
 
   function showTab(tab) {
+    activeTab = tab;
     for (const name of tabs) {
       const active = name === tab;
       el(`detail-tab-${name}`).setAttribute("aria-selected", String(active));
       el(`detail-tab-${name}`).tabIndex = active ? 0 : -1;
       el(`detail-${name}`).hidden = !active;
     }
+    el("detail-shift-reload").hidden = tab !== "shift";
+    el("detail-shift-save").hidden = tab !== "shift" || form.hidden;
     if (tab === "line" && member === undefined) void run("line", loadLine);
   }
 
@@ -91,12 +94,14 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
       box.checked = (staff.fixed_weekdays || []).includes(box.value);
     }
     form.hidden = false;
+    el("detail-shift-save").hidden = activeTab !== "shift";
     dirty = false;
   }
 
   async function loadShift() {
     notice("shift", "読み込み中…");
     form.hidden = true;
+    el("detail-shift-save").hidden = true;
     el("detail-shift-link").hidden = true;
     const result = await shiftApi("/shift/config");
     if (!Array.isArray(result.staff) || typeof result._revision !== "string" || !result._revision) {
@@ -112,7 +117,7 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     if (linked.length === 1) {
       selected = String(linked[0].index);
       fillStaff(linked[0].staff);
-      notice("shift", "この従業員に紐づくスタッフを編集します。");
+      notice("shift", "この従業員の労働条件等を設定します。");
       return;
     }
     choice.replaceChildren();
@@ -142,6 +147,7 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     selected = choice.value;
     if (!selected) {
       form.hidden = true;
+      el("detail-shift-save").hidden = true;
       dirty = false;
     } else if (selected === "new") {
       fillStaff({ name: account.displayName || account.username, hourly: cfg.base_hourly });

@@ -91,8 +91,10 @@ test("existing unlinked staff is explicitly selected and saved with a revision",
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
   assert.equal(f.element("detail-shift-form").hidden, true);
+  assert.equal(f.element("detail-shift-save").hidden, true);
   f.element("detail-shift-choice").value = "0";
   await f.fire("detail-shift-choice", "change");
+  assert.equal(f.element("detail-shift-save").hidden, false);
   assert.equal(f.fields.name.value, "Existing");
   f.fields.hourly.value = "1450";
   await f.fire("detail-shift-form", "submit");
@@ -128,7 +130,29 @@ test("duplicate staff links are not editable", async () => {
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
   assert.equal(f.element("detail-shift-form").hidden, true);
+  assert.equal(f.element("detail-shift-save").hidden, true);
   assert.match(f.element("detail-shift-status").textContent, /複数/);
+});
+
+test("shift actions follow the active tab and save the selected weekdays", async () => {
+  const f = fixture([{ name: "Alice", hourly: 1250, login: "alice", fixed_weekdays: ["水"] }]);
+  f.open({ username: "alice", displayName: "Alice" });
+  await flush();
+  assert.equal(f.element("detail-shift-status").textContent, "この従業員の労働条件等を設定します。");
+  assert.equal(f.element("detail-shift-save").hidden, false);
+  assert.equal(f.weekdays[2].checked, true);
+  f.weekdays[2].checked = false;
+  f.weekdays[5].checked = true;
+  f.fields.name.value = "Calendar Alice";
+  await f.fire("detail-shift-form", "submit");
+  assert.equal(f.state.posts[0].staff[0].name, "Calendar Alice");
+  assert.deepEqual(f.state.posts[0].staff[0].fixed_weekdays, ["土"]);
+  await f.fire("detail-tab-line");
+  assert.equal(f.element("detail-shift-save").hidden, true);
+  assert.equal(f.element("detail-shift-reload").hidden, true);
+  await f.fire("detail-tab-shift");
+  assert.equal(f.element("detail-shift-save").hidden, false);
+  assert.equal(f.element("detail-shift-reload").hidden, false);
 });
 
 test("LINE issue, approve and unlink use the selected user and password stays in the dialog", async () => {
