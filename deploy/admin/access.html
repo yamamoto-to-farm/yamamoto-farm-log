@@ -128,6 +128,8 @@
       <h2 id="user-list-title">Cognitoアカウント</h2>
       <p class="info-line">権限はCognitoグループから表示しています。Cognitoにあるが従業員プロフィールが未登録のアカウントもここに表示されます。</p>
       <div id="temporary-password-result" aria-live="polite"></div>
+      <label><input id="show-retired-users" type="checkbox" checked> 退職済みを表示</label>
+      <p id="no-visible-users" class="info-line" hidden>表示できる従業員がいません。「退職済みを表示」を選択すると退職済みのアカウントを表示できます。</p>
       <div id="account-mobile-sort" class="account-mobile-sort" aria-label="並び替え">
         <span>並び替え：</span>
         <button type="button" class="account-sort-button" data-sort="employeeNumber">従業員番号 ⇅</button>
@@ -138,7 +140,7 @@
     </section>
   </main>
   <div id="modal-container"></div>
-  <script type="module" src="/admin/access.js?v=20261207-employment-1"></script>
+  <script type="module" src="/admin/access.js?v=20261207-employment-2"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

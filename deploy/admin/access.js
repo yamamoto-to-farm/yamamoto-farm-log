@@ -11,6 +11,12 @@ const ROLE_LABELS = {
 const EMPLOYMENT_LABELS = { active: "在籍", on_leave: "休職", retired: "退職" };
 const SORT_LABELS = { employeeNumber: "従業員番号", role: "権限", employmentStatus: "在籍状態" };
 
+function updateRetiredVisibility(list, showRetired, emptyMessage) {
+  const rows = [...list.querySelectorAll("tr[data-retired]")];
+  for (const row of rows) row.hidden = !showRetired && row.dataset.retired === "true";
+  emptyMessage.hidden = rows.length === 0 || rows.some(row => !row.hidden);
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
   const authenticated = await verifyLocalAuth();
   if (!authenticated) return;
@@ -24,6 +30,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("page-area").style.display = "block";
 
   const list = document.getElementById("employee-list");
+  const showRetired = document.getElementById("show-retired-users");
+  const noVisibleUsers = document.getElementById("no-visible-users");
   const status = document.getElementById("users-status");
   const createForm = document.getElementById("create-user-form");
   const createButton = document.getElementById("create-user-btn");
@@ -41,6 +49,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   let accounts = [];
   let sortField = "";
   let sortDirection = 1;
+
+  showRetired.addEventListener("change", () => updateRetiredVisibility(list, showRetired.checked, noVisibleUsers));
 
   document.getElementById("open-create-user-btn").addEventListener("click", () => {
     createStatus.textContent = "";
@@ -170,6 +180,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   function renderAccounts(items) {
     list.replaceChildren();
+    noVisibleUsers.hidden = true;
     if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "info-line";
@@ -208,6 +219,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     for (const account of items) {
       const row = document.createElement("tr");
       row.className = "employee-row";
+      row.dataset.retired = String(!account.enabled);
 
       const numberCell = document.createElement("td");
       numberCell.dataset.label = "従業員番号";
@@ -348,6 +360,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
     table.appendChild(tbody);
     list.appendChild(table);
+    updateRetiredVisibility(list, showRetired.checked, noVisibleUsers);
     sortRows();
   }
 
