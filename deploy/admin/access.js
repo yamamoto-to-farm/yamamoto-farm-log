@@ -1,6 +1,7 @@
 import { verifyLocalAuth } from "/common/ui.js";
 import { ensureToken } from "/photos/auth.js?v=20261207-cognito-groups";
 import { renderHeader } from "/common/header.js?v=1.1";
+import { loadSortPreference, saveSortPreference } from "/common/sort-preference.js?v=1";
 import { USERS_API_BASE_URL } from "./users-api-config.js";
 
 const ROLE_LABELS = {
@@ -10,6 +11,7 @@ const ROLE_LABELS = {
 };
 const EMPLOYMENT_LABELS = { active: "在籍", on_leave: "休職", retired: "退職" };
 const SORT_LABELS = { employeeNumber: "従業員番号", role: "権限", employmentStatus: "在籍状態" };
+const SORT_PREFERENCE_KEY = "yamamoto-farm.sort.admin-access.v1";
 
 function updateRetiredVisibility(list, showRetired, emptyMessage) {
   const rows = [...list.querySelectorAll("tr[data-retired]")];
@@ -47,8 +49,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   const statusSave = document.getElementById("save-account-status-btn");
   const statusClose = document.getElementById("close-account-status-btn");
   let accounts = [];
-  let sortField = "";
-  let sortDirection = 1;
+  const savedSort = loadSortPreference(SORT_PREFERENCE_KEY, Object.keys(SORT_LABELS));
+  let sortField = savedSort?.field || "";
+  let sortDirection = savedSort?.direction || 1;
 
   showRetired.addEventListener("click", () => {
     const pressed = showRetired.getAttribute("aria-pressed") !== "true";
@@ -176,6 +179,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (sortField === field) sortDirection *= -1;
     else { sortField = field; sortDirection = 1; }
     sortRows();
+    if (!saveSortPreference(SORT_PREFERENCE_KEY, { field: sortField, direction: sortDirection })) {
+      setStatus("並び替えましたが、このブラウザーに並び順を保存できませんでした。", true);
+    }
   }
 
   document.querySelectorAll("#account-mobile-sort [data-sort]").forEach(button => {

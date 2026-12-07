@@ -67,6 +67,8 @@ test("the retired button starts off and toggles visibility while preserving edit
     window, document, console, USERS_API_BASE_URL: "/mock",
     verifyLocalAuth: async () => true,
     ensureToken: async () => "test",
+    loadSortPreference: () => null,
+    saveSortPreference: () => true,
     renderHeader() {},
     fetch: async () => ({ ok: true, text: async () => '{"users":[]}' })
   });
