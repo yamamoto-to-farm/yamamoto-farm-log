@@ -217,6 +217,59 @@ class UserManagementTests(unittest.TestCase):
         self.assertEqual(self.s3.workers[-1]["role"], "worker")
         self.assertTrue(self.s3.workers[-1]["active"])
 
+    def test_create_saves_employee_number_privately(self):
+        result = self.invoke(event("POST /users", body={
+            "username": "new-worker", "displayName": "新しい作業者",
+            "role": "worker", "employeeNumber": " Y001 ",
+        }))
+        self.assertEqual(result["statusCode"], 201)
+        self.assertEqual(result["body"]["user"]["employeeNumber"], "Y001")
+        self.assertEqual(json.loads(self.s3.metadata)["new-worker"], {"employeeNumber": "Y001"})
+        self.assertNotIn("employeeNumber", self.s3.workers[-1])
+        users = self.invoke(event("GET /users"))["body"]["users"]
+        self.assertEqual(next(user for user in users if user["username"] == "new-worker")["employeeNumber"], "Y001")
+
+    def test_create_rejects_invalid_employee_number_before_creating_user(self):
+        for value in (None, 42, "x" * 65):
+            with self.subTest(value=value):
+                result = self.invoke(event("POST /users", body={
+                    "username": "new-worker", "displayName": "New",
+                    "role": "worker", "employeeNumber": value,
+                }))
+                self.assertEqual(result["statusCode"], 400)
+                self.assertNotIn("new-worker", self.cognito.users)
+
+    def test_create_restores_private_metadata_if_profile_write_fails(self):
+        original = {"new-worker": {"employeeNumber": "old", "onLeave": True},
+                    "worker-user": {"employeeNumber": "Y010"}}
+        self.s3.metadata = json.dumps(original).encode()
+        with patch.object(app, "update_profile", side_effect=app.RequestError(503, "failed")):
+            result = self.invoke(event("POST /users", body={
+                "username": "new-worker", "displayName": "New",
+                "role": "worker", "employeeNumber": "Y001",
+            }))
+        self.assertEqual(result["statusCode"], 503)
+        self.assertNotIn("new-worker", self.cognito.users)
+        self.assertEqual(json.loads(self.s3.metadata), original)
+
+    def test_create_rolls_back_cognito_if_private_metadata_write_fails(self):
+        error = app.ClientError({"Error": {"Code": "AccessDenied"}}, "PutObject")
+        original_put = self.s3.put_object
+
+        def deny_metadata(**kwargs):
+            if kwargs["Key"] == app.STAFF_METADATA_KEY:
+                raise error
+            return original_put(**kwargs)
+
+        with patch.object(self.s3, "put_object", side_effect=deny_metadata):
+            result = self.invoke(event("POST /users", body={
+                "username": "new-worker", "displayName": "New",
+                "role": "worker", "employeeNumber": "Y001",
+            }))
+        self.assertEqual(result["statusCode"], 503)
+        self.assertNotIn("new-worker", self.cognito.users)
+        self.assertFalse(any(user["name"] == "new-worker" for user in self.s3.workers))
+
     def test_password_reset_generates_new_temporary_password_and_signs_out(self):
         result = self.invoke(event(
             "POST /users/{username}/temporary-password",

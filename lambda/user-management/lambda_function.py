@@ -170,6 +170,12 @@ def validate_role(value):
     return value
 
 
+def validate_employee_number(value):
+    if not isinstance(value, str) or len(value.strip()) > 64:
+        raise RequestError(400, "従業員番号は64文字以内で入力してください。")
+    return value.strip()
+
+
 def list_cognito_users():
     users = []
     token = None
@@ -305,7 +311,7 @@ def write_staff_metadata(metadata, etag):
     else:
         options["IfNoneMatch"] = "*"
     try:
-        S3.put_object(**options)
+        return S3.put_object(**options)["ETag"]
     except ClientError as error:
         code = error.response.get("Error", {}).get("Code", "")
         LOGGER.error("Staff metadata write failed: %s", code)
@@ -447,9 +453,12 @@ def create_user(event, claims):
     username = validate_username(require_text(data, "username", 128))
     display_name = require_text(data, "displayName", 100)
     role = validate_role(data.get("role"))
+    employee_number = validate_employee_number(data.get("employeeNumber", ""))
     metadata, metadata_etag = read_staff_metadata()
+    original_metadata = dict(metadata)
     password = temporary_password()
     created = False
+    written_metadata_etag = None
     try:
         COGNITO.admin_create_user(
             UserPoolId=USER_POOL_ID,
@@ -462,16 +471,31 @@ def create_user(event, claims):
         COGNITO.admin_add_user_to_group(
             UserPoolId=USER_POOL_ID, Username=username, GroupName=role
         )
-        if username in metadata:
-            del metadata[username]
-            write_staff_metadata(metadata, metadata_etag)
+        if employee_number:
+            metadata[username] = {"employeeNumber": employee_number}
+        else:
+            metadata.pop(username, None)
+        if metadata != original_metadata:
+            written_metadata_etag = write_staff_metadata(metadata, metadata_etag)
         update_profile(username, display_name, role, True)
-    except Exception:
+    except Exception as error:
+        rollback_failed = False
+        user_deleted = not created
         if created:
             try:
                 COGNITO.admin_delete_user(UserPoolId=USER_POOL_ID, Username=username)
+                user_deleted = True
             except Exception:
+                rollback_failed = True
                 LOGGER.exception("Cognito create rollback failed for target=%s", username)
+        if written_metadata_etag and user_deleted:
+            try:
+                write_staff_metadata(original_metadata, written_metadata_etag)
+            except RequestError:
+                rollback_failed = True
+                LOGGER.exception("Staff metadata create rollback failed for target=%s", username)
+        if rollback_failed:
+            raise RequestError(503, "ユーザー作成に失敗しました。Cognitoと従業員データの状態を確認してください。") from error
         raise
 
     LOGGER.info(
@@ -486,7 +510,7 @@ def create_user(event, claims):
             "role": role,
             "roleState": "assigned",
             "enabled": True,
-            "employeeNumber": "",
+            "employeeNumber": employee_number,
             "employmentStatus": "active",
         },
         "temporaryPassword": password,
@@ -541,9 +565,7 @@ def update_user(event, claims):
         raise RequestError(400, "enabled は真偽値で指定してください。")
     employee_number = data.get("employeeNumber")
     if "employeeNumber" in data:
-        if not isinstance(employee_number, str) or len(employee_number.strip()) > 64:
-            raise RequestError(400, "従業員番号は64文字以内で入力してください。")
-        employee_number = employee_number.strip()
+        employee_number = validate_employee_number(employee_number)
     employment_status = data.get("employmentStatus")
     if "employmentStatus" in data and employment_status not in ("active", "on_leave"):
         raise RequestError(400, "在籍状態は在籍中または休職中を選択してください。")

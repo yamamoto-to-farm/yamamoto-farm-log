@@ -444,6 +444,7 @@ window.addEventListener("DOMContentLoaded", async () => {
 
   createForm.addEventListener("submit", async event => {
     event.preventDefault();
+    const employeeNumber = document.getElementById("new-employee-number").value.trim();
     const username = document.getElementById("new-username").value.trim();
     const displayName = document.getElementById("new-display-name").value.trim();
     const role = document.getElementById("new-role").value;
@@ -455,6 +456,10 @@ window.addEventListener("DOMContentLoaded", async () => {
       createStatus.textContent = "表示名と権限を入力してください。";
       return;
     }
+    if (employeeNumber.length > 64) {
+      createStatus.textContent = "従業員番号は64文字以内で入力してください。";
+      return;
+    }
     if (!confirm(`${displayName}（${username}）をCognitoに作成し、${ROLE_LABELS[role]}権限を設定しますか？`)) return;
 
     createButton.disabled = true;
@@ -463,7 +468,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     try {
       const result = await request("/users", {
         method: "POST",
-        body: JSON.stringify({ username, displayName, role })
+        body: JSON.stringify({ username, displayName, role, employeeNumber })
       });
       if (typeof result.temporaryPassword !== "string" || !result.temporaryPassword) {
         throw new Error("ユーザーは作成されましたが、仮パスワードを受け取れませんでした。管理者がCognitoで再設定してください。");

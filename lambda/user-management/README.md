@@ -11,6 +11,7 @@ and never uses those fields to grant application access.
   `data/workers.json`. Email addresses are not returned.
 - `POST /users`: creates a Cognito user with a suppressed email invitation,
   assigns exactly one role group, and returns a one-time temporary password.
+  An optional `employeeNumber` is stored in the private staff metadata.
   The email attribute follows the existing `username@invalid.example` convention.
 - `PATCH /users/{username}`: updates profile name, one role group, or enabled
   state. Disabling an account keeps its Cognito user and profile for history,

@@ -79,12 +79,16 @@
       <p class="info-line">招待メールは送信されません。作成後に表示される仮パスワードを本人に渡してください。</p>
       <form id="create-user-form">
         <div class="form-row">
-          <label class="form-label" for="new-username">識別名（Cognitoユーザー名）</label>
-          <input id="new-username" class="form-input" maxlength="128" pattern="[A-Za-z0-9_.\-]+" required>
+          <label class="form-label" for="new-employee-number">従業員番号（任意）</label>
+          <input id="new-employee-number" class="form-input" maxlength="64">
         </div>
         <div class="form-row">
           <label class="form-label" for="new-display-name">表示名</label>
           <input id="new-display-name" class="form-input" maxlength="100" required>
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="new-username">識別名（Cognitoユーザー名）</label>
+          <input id="new-username" class="form-input" maxlength="128" pattern="[A-Za-z0-9_.\-]+" required>
         </div>
         <div class="form-row">
           <label class="form-label" for="new-role">権限</label>
@@ -140,7 +144,7 @@
     </section>
   </main>
   <div id="modal-container"></div>
-  <script type="module" src="/admin/access.js?v=20261207-employment-2"></script>
+  <script type="module" src="/admin/access.js?v=20261207-employment-3"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>
