@@ -2,6 +2,7 @@ import { verifyLocalAuth } from "/common/ui.js";
 import { showSaveResult } from "/common/save-modal.js?v=20261105-result-1";
 import { renderHeader } from "/common/header.js?v=1.1";
 import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
+import { loadSortPreference, saveSortPreference } from "/common/sort-preference.js?v=1";
 import { config } from "/photos/config.js";
 import { clearSession, ensureToken, hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { USERS_API_BASE_URL } from "/admin/users-api-config.js";
@@ -9,9 +10,11 @@ import { initializeEmployeeDetails } from "/admin/employee-details.js?v=20261209
 
 const element = (id) => document.getElementById(id);
 const staffRows = new WeakMap();
+const EMPLOYEE_SORT_KEY = "yamamoto-farm.sort.shift-config.v1";
 let cfg = null;
 let workers = [];  // 公開 data/workers.json（ログインアカウント台帳・在籍状況）
 let employees = [];
+let employeeSortDirection = 0;
 let dirty = false;
 let openDetails;
 
@@ -123,7 +126,16 @@ function renderEmployees() {
   const list = element("employee-list");
   list.replaceChildren();
   const labels = { active: "在籍", on_leave: "休職", retired: "退職" };
-  for (const employee of employees) {
+  const sortedEmployees = [...employees];
+  if (employeeSortDirection) {
+    sortedEmployees.sort((a, b) => {
+      const first = (a.employeeNumber || "").trim();
+      const second = (b.employeeNumber || "").trim();
+      if (!first || !second) return first ? -1 : second ? 1 : 0;
+      return employeeSortDirection * first.localeCompare(second, "ja", { numeric: true, sensitivity: "base" });
+    });
+  }
+  for (const employee of sortedEmployees) {
     const row = document.createElement("tr");
     const number = document.createElement("td");
     number.textContent = employee.employeeNumber || "—";
@@ -151,6 +163,29 @@ function renderEmployees() {
   if (duplicate.length) issues.push(`複数の設定が紐づく従業員が${duplicate.length}人`);
   element("employee-list-note").textContent = issues.length
     ? `${issues.join("、")}あります。「連携・対象の管理」で確認してください。` : "";
+}
+
+function updateEmployeeSortButton() {
+  const button = element("employee-number-sort");
+  button.textContent = `従業員番号 ${employeeSortDirection === 1 ? "▲" : employeeSortDirection === -1 ? "▼" : "⇅"}`;
+  button.setAttribute("aria-label", `従業員番号で並び替え${employeeSortDirection ? (employeeSortDirection === 1 ? "（昇順）" : "（降順）") : ""}`);
+  const heading = button.closest("th");
+  if (employeeSortDirection) heading.setAttribute("aria-sort", employeeSortDirection === 1 ? "ascending" : "descending");
+  else heading.removeAttribute("aria-sort");
+}
+
+function setupEmployeeSort() {
+  const savedSort = loadSortPreference(EMPLOYEE_SORT_KEY, ["employeeNumber"]);
+  employeeSortDirection = savedSort?.direction || 0;
+  updateEmployeeSortButton();
+  element("employee-number-sort").addEventListener("click", () => {
+    employeeSortDirection = employeeSortDirection === 1 ? -1 : 1;
+    updateEmployeeSortButton();
+    renderEmployees();
+    element("employee-sort-status").textContent = saveSortPreference(EMPLOYEE_SORT_KEY, {
+      field: "employeeNumber", direction: employeeSortDirection,
+    }) ? "" : "並び替えましたが、このブラウザーに並び順を保存できませんでした。";
+  });
 }
 
 function workerByLogin(loginName) {
@@ -348,6 +383,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   element("access-link").hidden = window.currentRole !== "admin";
   setupSmartBackButton({ elementId: "config-back", fallbackPath: "/admin/shift/index.html" });
   element("page-area").hidden = false;
+  setupEmployeeSort();
   openDetails = initializeEmployeeDetails({
     shiftOnly: true,
     onShiftSaved: async () => {

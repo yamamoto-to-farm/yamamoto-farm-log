@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>シフト運用設定 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
-  <link rel="stylesheet" href="./shift.css?v=20261209-employees-1">
+  <link rel="stylesheet" href="./shift.css?v=20261208-employee-sort-1">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <link rel="stylesheet" href="/common/css/admin-pages.css?v=20261105-admin-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -73,12 +73,14 @@
       <section class="card">
         <h2 class="shift-h2">従業員</h2>
         <p class="shift-note">表示名を選ぶと個別のシフト設定を編集できます。連携や対象の変更は「連携・対象の管理」で行います。</p>
+        <p class="shift-note">従業員番号の見出しで並び替えできます。並び順はこのブラウザーに保存されます。</p>
         <p class="shift-note" data-help-keep>ページを移動すると未保存の変更は破棄されます。</p>
         <table class="cfg-employee-table">
-          <thead><tr><th>従業員番号</th><th>表示名</th><th>在籍状態</th></tr></thead>
+          <thead><tr><th scope="col"><button id="employee-number-sort" type="button" class="cfg-sort-button" aria-label="従業員番号で並び替え">従業員番号 ⇅</button></th><th scope="col">表示名</th><th scope="col">在籍状態</th></tr></thead>
           <tbody id="employee-list"></tbody>
         </table>
         <p id="employee-list-note" role="status"></p>
+        <p id="employee-sort-status" role="status"></p>
         <details class="cfg-section">
           <summary class="shift-h2">連携・対象の管理</summary>
           <p>連携の変更やシフト対象からの削除は、変更後に「保存する」を押してください。</p>
@@ -144,7 +146,7 @@
       <button id="detail-close" type="button" class="secondary-btn">閉じる</button>
     </div>
   </dialog>
-  <script type="module" src="./config-page.js?v=20261209-employees-1"></script>
+  <script type="module" src="./config-page.js?v=20261208-employee-sort-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

@@ -248,6 +248,70 @@ test("shift employee table blocks opening while page edits are unsaved and expos
   assert.equal(opened[0].username, "alice");
 });
 
+function shiftSortHarness(storage) {
+  function node() {
+    return {
+      children: [], listeners: {}, attributes: {}, textContent: "",
+      append(...children) { this.children.push(...children); },
+      appendChild(child) { this.children.push(child); },
+      replaceChildren() { this.children = []; },
+      addEventListener(type, fn) { this.listeners[type] = fn; },
+      setAttribute(name, value) { this.attributes[name] = value; },
+      removeAttribute(name) { delete this.attributes[name]; },
+    };
+  }
+  const heading = node(), button = node();
+  button.closest = () => heading;
+  const elements = {
+    "employee-list": node(), "employee-list-note": node(),
+    "employee-number-sort": button, "employee-sort-status": node(),
+  };
+  const context = vm.createContext({
+    window: { addEventListener() {} }, console: { warn() {} }, localStorage: storage,
+    document: { createElement: node, getElementById: id => elements[id] },
+  });
+  vm.runInContext(strip(read("common/sort-preference.js")), context);
+  vm.runInContext(strip(read("admin/shift/config-page.js")), context);
+  vm.runInContext(`employees=[
+    {username:"ten", employeeNumber:"10"}, {username:"none", employeeNumber:""},
+    {username:"two", employeeNumber:"2"}, {username:"one", employeeNumber:"1"}
+  ]; cfg={staff:[]}; setupEmployeeSort(); renderEmployees();`, context);
+  const order = () => elements["employee-list"].children.map(row => row.children[1].children[0].textContent);
+  return { context, elements, heading, button, order };
+}
+
+test("shift employee number sorting persists direction and keeps missing numbers last", () => {
+  const values = new Map();
+  const storage = {
+    getItem: key => values.get(key) ?? null,
+    setItem: (key, value) => values.set(key, value),
+  };
+  const first = shiftSortHarness(storage);
+  assert.deepEqual(first.order(), ["ten", "none", "two", "one"]);
+  first.button.listeners.click();
+  assert.deepEqual(first.order(), ["one", "two", "ten", "none"]);
+  assert.equal(first.heading.attributes["aria-sort"], "ascending");
+  first.button.listeners.click();
+  assert.deepEqual(first.order(), ["ten", "two", "one", "none"]);
+  assert.equal(first.heading.attributes["aria-sort"], "descending");
+  assert.equal(vm.runInContext("dirty", first.context), false);
+  const reloaded = shiftSortHarness(storage);
+  assert.deepEqual(reloaded.order(), ["ten", "two", "one", "none"]);
+  assert.equal(reloaded.heading.attributes["aria-sort"], "descending");
+  reloaded.context.renderEmployees();
+  assert.deepEqual(reloaded.order(), ["ten", "two", "one", "none"]);
+});
+
+test("shift employee sorting reports unavailable browser storage", () => {
+  const page = shiftSortHarness({
+    getItem() { return null; },
+    setItem() { throw new Error("blocked"); },
+  });
+  page.button.listeners.click();
+  assert.deepEqual(page.order(), ["one", "two", "ten", "none"]);
+  assert.match(page.elements["employee-sort-status"].textContent, /保存できませんでした/);
+});
+
 test("shift configuration return links resolve to the page that opened them", () => {
   const pages = ["admin/access.html", "admin/shift/index.html"];
   for (const page of pages) {
