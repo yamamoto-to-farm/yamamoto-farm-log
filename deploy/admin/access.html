@@ -29,9 +29,8 @@
     .admin-page .account-table :is(th, td) { overflow-wrap: anywhere; }
     .admin-page .account-table th:nth-child(1) { width: 21%; }
     .admin-page .account-table th:nth-child(2) { width: 17%; }
-    .admin-page .account-table th:nth-child(3) { width: 19%; }
+    .admin-page .account-table th:nth-child(3) { box-sizing: border-box; width: 190px; white-space: nowrap; }
     .admin-page .account-table th:nth-child(4) { width: 10%; }
-    .admin-page .account-table th:nth-child(5) { width: 33%; }
     .account-table :is(input:not([type="checkbox"]), select) {
       box-sizing: border-box;
       width: 100%;
