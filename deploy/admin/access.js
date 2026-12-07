@@ -25,7 +25,19 @@ window.addEventListener("DOMContentLoaded", async () => {
   const status = document.getElementById("users-status");
   const createForm = document.getElementById("create-user-form");
   const createButton = document.getElementById("create-user-btn");
+  const createDialog = document.getElementById("create-user-dialog");
+  const closeCreateButton = document.getElementById("close-create-user-btn");
+  const createStatus = document.getElementById("create-user-status");
   const passwordResult = document.getElementById("temporary-password-result");
+
+  document.getElementById("open-create-user-btn").addEventListener("click", () => {
+    createStatus.textContent = "";
+    createDialog.showModal();
+  });
+  closeCreateButton.addEventListener("click", () => createDialog.close());
+  createDialog.addEventListener("cancel", event => {
+    if (createButton.disabled) event.preventDefault();
+  });
 
   function setStatus(message, isError = false) {
     status.textContent = message;
@@ -60,8 +72,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     return data;
   }
 
-  function createCell(row, value) {
+  function createCell(row, value, label) {
     const cell = document.createElement("td");
+    cell.dataset.label = label;
     cell.textContent = value;
     row.appendChild(cell);
     return cell;
@@ -92,7 +105,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
 
     const table = document.createElement("table");
-    table.className = "employee-table";
+    table.className = "employee-table account-table";
     const thead = document.createElement("thead");
     const heading = document.createElement("tr");
     for (const label of ["表示名", "Cognitoユーザー名", "権限（Cognitoグループ）", "利用状態", "操作"]) {
@@ -110,18 +123,22 @@ window.addEventListener("DOMContentLoaded", async () => {
       row.className = "employee-row";
 
       const displayCell = document.createElement("td");
+      displayCell.dataset.label = "表示名";
       const displayInput = document.createElement("input");
       displayInput.className = "form-input employee-display";
+      displayInput.setAttribute("aria-label", `${account.username} の表示名`);
       displayInput.maxLength = 100;
       displayInput.value = account.displayName || "";
       displayInput.placeholder = account.profileComplete ? "" : "プロフィール未登録";
       displayCell.appendChild(displayInput);
       row.appendChild(displayCell);
 
-      createCell(row, account.username);
+      createCell(row, account.username, "Cognitoユーザー名");
 
       const roleCell = document.createElement("td");
+      roleCell.dataset.label = "権限（Cognitoグループ）";
       const roleSelect = makeRoleSelect(account);
+      roleSelect.setAttribute("aria-label", `${account.username} の権限`);
       roleCell.appendChild(roleSelect);
       if (account.roleState === "ambiguous") {
         const note = document.createElement("small");
@@ -131,6 +148,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       row.appendChild(roleCell);
 
       const enabledCell = document.createElement("td");
+      enabledCell.dataset.label = "利用状態";
       const enabledLabel = document.createElement("label");
       const enabledInput = document.createElement("input");
       enabledInput.type = "checkbox";
@@ -143,6 +161,9 @@ window.addEventListener("DOMContentLoaded", async () => {
       row.appendChild(enabledCell);
 
       const actionCell = document.createElement("td");
+      actionCell.dataset.label = "操作";
+      const actions = document.createElement("div");
+      actions.className = "account-actions";
       const saveButton = document.createElement("button");
       saveButton.type = "button";
       saveButton.className = "secondary-btn";
@@ -192,7 +213,7 @@ window.addEventListener("DOMContentLoaded", async () => {
           saveButton.disabled = false;
         }
       });
-      actionCell.appendChild(saveButton);
+      actions.appendChild(saveButton);
       const resetButton = document.createElement("button");
       resetButton.type = "button";
       resetButton.className = "secondary-btn";
@@ -208,6 +229,7 @@ window.addEventListener("DOMContentLoaded", async () => {
             throw new Error("仮パスワードを受け取れませんでした。もう一度再発行してください。");
           }
           renderTemporaryPassword(account.username, result.temporaryPassword);
+          passwordResult.scrollIntoView({ behavior: "smooth", block: "center" });
           setStatus(result.warning || "仮パスワードを再発行しました。本人に渡してください。", Boolean(result.warning));
         } catch (error) {
           console.error("仮パスワードの再発行に失敗しました:", error);
@@ -216,7 +238,8 @@ window.addEventListener("DOMContentLoaded", async () => {
           resetButton.disabled = false;
         }
       });
-      actionCell.appendChild(resetButton);
+      actions.appendChild(resetButton);
+      actionCell.appendChild(actions);
       row.appendChild(actionCell);
       tbody.appendChild(row);
     }
@@ -266,16 +289,18 @@ window.addEventListener("DOMContentLoaded", async () => {
     const displayName = document.getElementById("new-display-name").value.trim();
     const role = document.getElementById("new-role").value;
     if (!/^[A-Za-z0-9_.-]{1,128}$/.test(username)) {
-      setStatus("識別名は半角英数字・._- で入力してください。", true);
+      createStatus.textContent = "識別名は半角英数字・._- で入力してください。";
       return;
     }
     if (!displayName || displayName.length > 100 || !role) {
-      setStatus("表示名と権限を入力してください。", true);
+      createStatus.textContent = "表示名と権限を入力してください。";
       return;
     }
     if (!confirm(`${displayName}（${username}）をCognitoに作成し、${ROLE_LABELS[role]}権限を設定しますか？`)) return;
 
     createButton.disabled = true;
+    closeCreateButton.disabled = true;
+    createStatus.textContent = "";
     try {
       const result = await request("/users", {
         method: "POST",
@@ -286,13 +311,21 @@ window.addEventListener("DOMContentLoaded", async () => {
       }
       renderTemporaryPassword(username, result.temporaryPassword);
       createForm.reset();
-      await reloadUsers(false);
+      createDialog.close();
+      passwordResult.scrollIntoView({ behavior: "smooth", block: "center" });
       setStatus("Cognitoユーザーを作成しました。仮パスワードを本人に渡してください。");
+      try {
+        await reloadUsers(false);
+      } catch (error) {
+        console.error("Cognitoユーザー一覧の更新に失敗しました:", error);
+        setStatus(`ユーザーは作成されましたが、一覧を更新できませんでした: ${error.message}`, true);
+      }
     } catch (error) {
       console.error("Cognitoユーザーの作成に失敗しました:", error);
-      setStatus(error.message, true);
+      createStatus.textContent = error.message;
     } finally {
       createButton.disabled = false;
+      closeCreateButton.disabled = false;
     }
   });
 

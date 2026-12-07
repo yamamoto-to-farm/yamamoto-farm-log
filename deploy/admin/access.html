@@ -5,6 +5,50 @@
   <title>従業員・ログイン管理</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/common/css/main.css?v=1">
+  <style>
+    .admin-page .account-dialog {
+      box-sizing: border-box;
+      width: min(520px, calc(100% - 32px));
+      max-height: calc(100% - 32px);
+      border: 1px solid var(--panel-border);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .account-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+    .account-dialog h2 { margin-top: 0; }
+    .account-dialog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+    .account-dialog-status { color: #b42318; }
+    .admin-page .account-table {
+      box-sizing: border-box;
+      min-width: 0;
+      max-width: 100%;
+      overflow: visible;
+      table-layout: fixed;
+      white-space: normal;
+    }
+    .admin-page .account-table :is(th, td) { overflow-wrap: anywhere; }
+    .admin-page .account-table th:nth-child(1) { width: 21%; }
+    .admin-page .account-table th:nth-child(2) { width: 17%; }
+    .admin-page .account-table th:nth-child(3) { width: 19%; }
+    .admin-page .account-table th:nth-child(4) { width: 10%; }
+    .admin-page .account-table th:nth-child(5) { width: 33%; }
+    .account-table :is(input:not([type="checkbox"]), select) {
+      box-sizing: border-box;
+      width: 100%;
+      min-width: 0;
+    }
+    .account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+    .account-actions button { margin: 0; white-space: normal; }
+    .account-dialog-actions button { margin: 0; }
+    #temporary-password-result code { overflow-wrap: anywhere; }
+    @media (max-width: 720px) {
+      .admin-page .account-table, .account-table tbody, .account-table tr, .account-table td { display: block; width: 100%; }
+      .account-table thead { display: none; }
+      .account-table tr { box-sizing: border-box; border: 1px solid var(--panel-border); border-radius: 8px; margin-bottom: 12px; }
+      .admin-page .employee-table.account-table td { box-sizing: border-box; border: 0; padding: 8px 12px; }
+      .account-table td::before { content: attr(data-label); display: block; font-size: 13px; font-weight: bold; margin-bottom: 4px; }
+    }
+  </style>
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <link rel="stylesheet" href="/common/css/admin-pages.css?v=20261105-admin-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -22,13 +66,15 @@
       <a class="secondary-btn" href="/admin/shift/config.html">シフトのスタッフ・設定</a>
       <a class="secondary-btn" href="/admin/index.html">管理ページに戻る</a>
       <button id="reload-users-btn" class="secondary-btn" type="button">Cognitoから再読込</button>
+      <button id="open-create-user-btn" class="primary-btn" type="button">アカウントを追加</button>
     </div>
-    <section class="card" aria-labelledby="create-user-title">
+    <dialog id="create-user-dialog" class="account-dialog" aria-labelledby="create-user-title">
       <h2 id="create-user-title">アカウントを追加</h2>
+      <p class="info-line">招待メールは送信されません。作成後に表示される仮パスワードを本人に渡してください。</p>
       <form id="create-user-form">
         <div class="form-row">
           <label class="form-label" for="new-username">識別名（Cognitoユーザー名）</label>
-          <input id="new-username" class="form-input" maxlength="128" pattern="[A-Za-z0-9_.-]+" required>
+          <input id="new-username" class="form-input" maxlength="128" pattern="[A-Za-z0-9_.\-]+" required>
         </div>
         <div class="form-row">
           <label class="form-label" for="new-display-name">表示名</label>
@@ -43,18 +89,22 @@
             <option value="admin">管理者</option>
           </select>
         </div>
-        <button id="create-user-btn" class="primary-btn" type="submit">Cognitoユーザーを作成</button>
+        <p id="create-user-status" class="account-dialog-status" role="status" aria-live="polite"></p>
+        <div class="account-dialog-actions">
+          <button id="create-user-btn" class="primary-btn" type="submit">Cognitoユーザーを作成</button>
+          <button id="close-create-user-btn" class="secondary-btn" type="button">閉じる</button>
+        </div>
       </form>
-      <div id="temporary-password-result" aria-live="polite"></div>
-    </section>
+    </dialog>
     <section class="card" aria-labelledby="user-list-title">
       <h2 id="user-list-title">Cognitoアカウント</h2>
       <p class="info-line">権限はCognitoグループから表示しています。Cognitoにあるが従業員プロフィールが未登録のアカウントもここに表示されます。</p>
-      <div id="employee-list" class="admin-table-scroll"></div>
+      <div id="temporary-password-result" aria-live="polite"></div>
+      <div id="employee-list"></div>
     </section>
   </main>
   <div id="modal-container"></div>
-  <script type="module" src="/admin/access.js?v=20261207-cognito-groups"></script>
+  <script type="module" src="/admin/access.js?v=20261207-layout-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>
