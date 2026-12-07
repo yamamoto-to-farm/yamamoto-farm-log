@@ -103,6 +103,7 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     form.hidden = true;
     el("detail-shift-save").hidden = true;
     el("detail-shift-link").hidden = true;
+    el("detail-shift-choice-area").hidden = true;
     const result = await shiftApi("/shift/config");
     if (!Array.isArray(result.staff) || typeof result._revision !== "string" || !result._revision) {
       throw new Error("シフト設定の形式または競合防止のリビジョンが不正です。APIの更新を確認してください。");
@@ -128,32 +129,32 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
       choice.appendChild(option);
     };
     addOption("", "選択してください");
-    for (const [index, staff] of cfg.staff.entries()) {
-      if (!staff.login) addOption(String(index), `既存：${staff.name}`);
-    }
-    addOption("new", "新しいスタッフを作成");
+    const unlinked = cfg.staff.map((staff, index) => ({ staff, index })).filter(item => !item.staff.login);
+    for (const { staff, index } of unlinked) addOption(String(index), staff.name);
     choice.value = "";
     selected = "";
     dirty = false;
+    el("detail-shift-inherit").hidden = unlinked.length === 0;
     el("detail-shift-link").hidden = false;
-    notice("shift", "未紐づけです。既存スタッフを選択するか、新規作成してください。");
+    notice("shift", "シフト設定はまだありません。シフト対象の場合は設定を追加してください。");
   }
 
+  el("detail-shift-add").addEventListener("click", () => {
+    selected = "new";
+    fillStaff({ name: account.displayName || account.username, hourly: cfg.base_hourly });
+    el("detail-shift-link").hidden = true;
+    notice("shift", "シフト設定を入力し、保存してください。");
+  });
+  el("detail-shift-inherit").addEventListener("click", () => {
+    el("detail-shift-choice-area").hidden = false;
+    choice.focus();
+  });
   choice.addEventListener("change", () => {
-    if (dirty && !confirm("入力したシフト設定を破棄して選び直しますか？")) {
-      choice.value = selected;
-      return;
-    }
     selected = choice.value;
-    if (!selected) {
-      form.hidden = true;
-      el("detail-shift-save").hidden = true;
-      dirty = false;
-    } else if (selected === "new") {
-      fillStaff({ name: account.displayName || account.username, hourly: cfg.base_hourly });
-    } else {
-      fillStaff(cfg.staff[Number(selected)]);
-    }
+    if (!selected) return;
+    fillStaff(cfg.staff[Number(selected)]);
+    el("detail-shift-link").hidden = true;
+    notice("shift", "引き継ぐ設定を確認し、保存してください。");
   });
   form.addEventListener("input", () => { dirty = true; });
   form.addEventListener("change", () => { dirty = true; });

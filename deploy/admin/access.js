@@ -3,7 +3,7 @@ import { ensureToken, ADMIN_ACCESS_CACHE_KEY } from "/photos/auth.js?v=20261207-
 import { renderHeader } from "/common/header.js?v=1.1";
 import { loadSortPreference, saveSortPreference } from "/common/sort-preference.js?v=1";
 import { USERS_API_BASE_URL } from "./users-api-config.js";
-import { initializeEmployeeDetails } from "./employee-details.js?v=20261208-detail-layout-1";
+import { initializeEmployeeDetails } from "./employee-details.js?v=20261208-detail-layout-2";
 
 const ROLE_LABELS = {
   admin: "管理者",

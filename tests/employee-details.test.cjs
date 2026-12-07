@@ -40,11 +40,11 @@ function fixture(staff, options = {}) {
   const state = {
     config: { base_hourly: 1250, staff, _revision: '"v1"' },
     members: options.members || [{ worker: "alice", name: "Alice", linked: false, pending: null }],
-    posts: [], lineCalls: [], userCalls: [], conflict: false,
+    posts: [], lineCalls: [], userCalls: [], conflict: false, allowConfirm: true,
   };
   const context = vm.createContext({
     document, console, structuredClone, Intl, Date,
-    confirm: () => true,
+    confirm: () => state.allowConfirm,
     config: { api: "/api" },
     ensureToken: async () => "test",
     navigator: { clipboard: { writeText: async () => {} } },
@@ -92,10 +92,17 @@ test("existing unlinked staff is explicitly selected and saved with a revision",
   await flush();
   assert.equal(f.element("detail-shift-form").hidden, true);
   assert.equal(f.element("detail-shift-save").hidden, true);
+  assert.equal(f.element("detail-shift-inherit").hidden, false);
+  assert.equal(f.element("detail-shift-choice-area").hidden, true);
+  assert.equal(f.state.posts.length, 0);
+  await f.fire("detail-shift-inherit");
+  assert.equal(f.element("detail-shift-choice-area").hidden, false);
+  assert.deepEqual(f.element("detail-shift-choice").children.map(item => item.value), ["", "0"]);
   f.element("detail-shift-choice").value = "0";
   await f.fire("detail-shift-choice", "change");
   assert.equal(f.element("detail-shift-save").hidden, false);
   assert.equal(f.fields.name.value, "Existing");
+  assert.equal(f.state.posts.length, 0);
   f.fields.hourly.value = "1450";
   await f.fire("detail-shift-form", "submit");
   assert.equal(f.state.posts[0].staff[0].login, "alice");
@@ -110,9 +117,13 @@ test("new staff and conflicting updates preserve input without overwriting", asy
   const f = fixture([{ name: "Other", hourly: 1300, login: "other" }]);
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
-  assert.deepEqual(f.element("detail-shift-choice").children.map(item => item.value), ["", "new"]);
-  f.element("detail-shift-choice").value = "new";
-  await f.fire("detail-shift-choice", "change");
+  assert.equal(f.element("detail-shift-inherit").hidden, true);
+  assert.equal(f.element("detail-shift-form").hidden, true);
+  assert.equal(f.state.posts.length, 0);
+  await f.fire("detail-shift-add");
+  assert.equal(f.element("detail-shift-form").hidden, false);
+  assert.equal(f.element("detail-shift-link").hidden, true);
+  assert.equal(f.state.posts.length, 0);
   f.fields.hourly.value = "1500";
   await f.fire("detail-shift-form", "submit");
   assert.equal(f.state.posts[0].staff[1].name, "Alice");
@@ -123,6 +134,24 @@ test("new staff and conflicting updates preserve input without overwriting", asy
   assert.equal(f.state.config.staff[1].hourly, 1500);
   assert.equal(f.fields.hourly.value, "1600");
   assert.match(f.element("detail-shift-status").textContent, /競合/);
+});
+
+test("reloading a new unsaved shift can be cancelled", async () => {
+  const f = fixture([{ name: "Existing", hourly: 1300, login: "" }]);
+  f.open({ username: "alice", displayName: "Alice" });
+  await flush();
+  await f.fire("detail-shift-add");
+  f.fields.hourly.value = "1450";
+  await f.fire("detail-shift-form", "input");
+  f.state.allowConfirm = false;
+  await f.fire("detail-shift-reload");
+  assert.equal(f.fields.hourly.value, "1450");
+  assert.equal(f.element("detail-shift-form").hidden, false);
+  assert.equal(f.state.posts.length, 0);
+  f.state.allowConfirm = true;
+  await f.fire("detail-shift-reload");
+  assert.equal(f.element("detail-shift-form").hidden, true);
+  assert.equal(f.element("detail-shift-inherit").hidden, false);
 });
 
 test("duplicate staff links are not editable", async () => {
