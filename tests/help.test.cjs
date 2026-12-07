@@ -28,6 +28,13 @@ test("dynamic diary and plan explanations are marked while warnings remain inlin
   assert.match(read("machines/detail.html"), /class="machine-caution"/);
   assert.match(read("schedule/work-plan/work-plan.js"), /class='wp-note' role='status'/);
 });
+test("shift operation help describes regeneration and keeps the unsaved warning visible", () => {
+  const page = read("admin/shift/config.html");
+  const help = page.match(/<h1 class="page-title">シフト運用設定<\/h1>\s*<p class="shift-note">([\s\S]*?)<\/p>/)[1];
+  assert.match(help, /再計算/);
+  assert.doesNotMatch(help, /Lambda.*手動実行/);
+  assert.match(page, /<p class="shift-note" data-help-keep>ページを移動すると未保存の変更は破棄されます。<\/p>/);
+});
 test("print restores explanations and accessible native dialogs support nesting", () => {
   const css = read("common/css/help.css");
   assert.match(css, /@media print[\s\S]*\.help-source \{ display: block !important/);

@@ -4,11 +4,16 @@ import { renderHeader } from "/common/header.js?v=1.1";
 import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
 import { config } from "/photos/config.js";
 import { clearSession, ensureToken, hasSession, login } from "/photos/auth.js?v=20261029-2";
+import { USERS_API_BASE_URL } from "/admin/users-api-config.js";
+import { initializeEmployeeDetails } from "/admin/employee-details.js?v=20261209-employees-1";
 
 const element = (id) => document.getElementById(id);
 const staffRows = new WeakMap();
 let cfg = null;
 let workers = [];  // 公開 data/workers.json（ログインアカウント台帳・在籍状況）
+let employees = [];
+let dirty = false;
+let openDetails;
 
 function status(message, isError = false) {
   element("status").textContent = message;
@@ -102,6 +107,52 @@ async function loadWorkers() {
   workers = result;
 }
 
+async function loadEmployees() {
+  const token = await ensureToken();
+  if (!token) throw new Error("ログインの期限が切れました。再ログインしてください。");
+  const response = await fetch(`${USERS_API_BASE_URL.replace(/\/+$/, "")}/shift-employees`, {
+    cache: "no-store", headers: { Authorization: `Bearer ${token}` },
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || `従業員一覧を取得できません（${response.status}）。`);
+  if (!Array.isArray(result.employees)) throw new Error("従業員一覧の形式が不正です。");
+  employees = result.employees;
+}
+
+function renderEmployees() {
+  const list = element("employee-list");
+  list.replaceChildren();
+  const labels = { active: "在籍", on_leave: "休職", retired: "退職" };
+  for (const employee of employees) {
+    const row = document.createElement("tr");
+    const number = document.createElement("td");
+    number.textContent = employee.employeeNumber || "—";
+    const nameCell = document.createElement("td");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = employee.displayName || employee.username;
+    button.addEventListener("click", () => {
+      if (dirty) {
+        alert("未保存の全体設定または連携・対象の変更があります。保存するか、読み直してから個別設定を開いてください。");
+        return;
+      }
+      openDetails(employee);
+    });
+    nameCell.appendChild(button);
+    const state = document.createElement("td");
+    state.textContent = labels[employee.employmentStatus] || "不明";
+    row.append(number, nameCell, state);
+    list.appendChild(row);
+  }
+  const unresolved = cfg.staff.filter(member => !member.login || !employees.some(employee => employee.username === member.login));
+  const duplicate = employees.filter(employee => cfg.staff.filter(member => member.login === employee.username).length > 1);
+  const issues = [];
+  if (unresolved.length) issues.push(`未連携または従業員が見つからない設定が${unresolved.length}件`);
+  if (duplicate.length) issues.push(`複数の設定が紐づく従業員が${duplicate.length}人`);
+  element("employee-list-note").textContent = issues.length
+    ? `${issues.join("、")}あります。「連携・対象の管理」で確認してください。` : "";
+}
+
 function workerByLogin(loginName) {
   return workers.find((w) => w.name === loginName);
 }
@@ -159,7 +210,10 @@ function staffCard(member) {
   remove.className = "danger-btn cfg-remove";
   remove.textContent = "シフト対象から外す";
   remove.addEventListener("click", () => {
-    if (confirm(`「${member.name}」をシフト対象から外しますか？\n（「保存する」を押すまで確定しません）`)) card.remove();
+    if (confirm(`「${member.name}」をシフト対象から外しますか？\n（「保存する」を押すまで確定しません）`)) {
+      card.remove();
+      dirty = true;
+    }
   });
   row.appendChild(name);
   row.appendChild(label);
@@ -188,12 +242,16 @@ async function load() {
   element("retry-load").hidden = true;
   element("config-area").hidden = true;
   await loadWorkers();
+  await loadEmployees();
   cfg = await api("/shift/config");
   if (typeof cfg._revision !== "string" || !cfg._revision) {
     throw new Error("設定のリビジョンがありません。シフトAPIの更新を確認してください。");
   }
   renderGlobals();
   renderStaff();
+  renderEmployees();
+  dirty = false;
+  element("save").disabled = false;
   element("config-area").hidden = false;
   status("");
 }
@@ -224,6 +282,7 @@ function syncEmployment() {
   const names = targets.map((card) => staffRows.get(card).name).join("、");
   if (!confirm(`退職済みの ${names} をシフト対象から外しますか？\n（「保存する」を押すまで確定しません）`)) return;
   for (const card of targets) card.remove();
+  dirty = true;
   element("save-result").textContent = `🔄 ${names} を外しました。「保存する」で確定してください。`;
 }
 
@@ -248,6 +307,8 @@ async function save() {
     }
     out._revision = result.revision;
     cfg = out;
+    dirty = false;
+    renderEmployees();
     element("save-result").textContent = `✅ 保存しました（従業員${result.staff}人）。`;
     await showSaveResult(`設定を保存しました（従業員${result.staff}人）。`);
     await offerRegenerate();
@@ -284,8 +345,23 @@ window.addEventListener("DOMContentLoaded", async () => {
     return;
   }
   renderHeader({ adminPage: true });
+  element("access-link").hidden = window.currentRole !== "admin";
   setupSmartBackButton({ elementId: "config-back", fallbackPath: "/admin/shift/index.html" });
   element("page-area").hidden = false;
+  openDetails = initializeEmployeeDetails({
+    shiftOnly: true,
+    onShiftSaved: async () => {
+      element("save").disabled = true;
+      try {
+        await load();
+      } catch (error) {
+        reportLoadError(error);
+        throw new Error(`個別設定は保存済みですが、画面を更新できません。読み直してください。${error.message}`);
+      }
+    },
+  });
+  element("config-area").addEventListener("input", () => { dirty = true; });
+  element("config-area").addEventListener("change", () => { dirty = true; });
   element("login").addEventListener("click", () => login(`/admin/shift/config.html${location.search}`));
   element("save").addEventListener("click", save);
   element("reload").addEventListener("click", () => load().catch(reportLoadError));

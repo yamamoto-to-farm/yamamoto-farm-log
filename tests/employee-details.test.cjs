@@ -71,6 +71,8 @@ function fixture(staff, options = {}) {
   });
   vm.runInContext(`${staffSource}\n${detailsSource}`, context);
   const open = context.initializeEmployeeDetails({
+    shiftOnly: Boolean(options.shiftOnly),
+    onShiftSaved: options.onShiftSaved,
     request: async (path, request) => {
       state.userCalls.push({ path, request });
       return { temporaryPassword: "temporary" };
@@ -85,6 +87,36 @@ function fixture(staff, options = {}) {
   }
   return { open, state, element, fields, weekdays, fire };
 }
+
+test("shift-only dialog saves through the shared form and refreshes the parent", async () => {
+  let refreshed = 0;
+  const f = fixture([{ name: "Alice", hourly: 1300, login: "alice" }], {
+    shiftOnly: true, onShiftSaved: async () => { refreshed++; },
+  });
+  f.open({ username: "alice", displayName: "Alice" });
+  await flush();
+  await flush();
+  assert.equal(f.element("detail-account").textContent, "Alice");
+  assert.equal(f.element("detail-shift-save").hidden, false);
+  f.fields.hourly.value = "1450";
+  await f.fire("detail-shift-form", "submit");
+  assert.equal(f.state.posts[0].staff[0].hourly, 1450);
+  assert.equal(refreshed, 1);
+  assert.equal(f.state.lineCalls.length, 0);
+  assert.equal(f.state.userCalls.length, 0);
+});
+
+test("shift-only dialog reports a failed parent refresh after a successful save", async () => {
+  const f = fixture([{ name: "Alice", hourly: 1300, login: "alice" }], {
+    shiftOnly: true,
+    onShiftSaved: async () => { throw new Error("個別設定は保存済みですが、画面を更新できません。読み直してください。"); },
+  });
+  f.open({ username: "alice", displayName: "Alice" });
+  await flush();
+  await f.fire("detail-shift-form", "submit");
+  assert.equal(f.state.posts.length, 1);
+  assert.match(f.element("detail-shift-status").textContent, /保存済み.*読み直して/);
+});
 
 test("existing unlinked staff is explicitly selected and saved with a revision", async () => {
   const f = fixture([{ name: "Existing", hourly: 1300, login: "", custom: "preserved" }]);

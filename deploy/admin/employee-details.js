@@ -27,12 +27,12 @@ function todayInJapan() {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-export function initializeEmployeeDetails({ request, renderTemporaryPassword }) {
+export function initializeEmployeeDetails({ request, renderTemporaryPassword, shiftOnly = false, onShiftSaved = () => {} }) {
   const dialog = el("employee-detail-dialog");
   const form = el("detail-shift-form");
   const choice = el("detail-shift-choice");
   const field = name => form.querySelector(`[data-field="${name}"]`);
-  const tabs = ["shift", "line", "password"];
+  const tabs = shiftOnly ? ["shift"] : ["shift", "line", "password"];
   let account, cfg, member, selected, dirty, busy, activeTab;
 
   function notice(tab, message, error = false) {
@@ -59,8 +59,10 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     activeTab = tab;
     for (const name of tabs) {
       const active = name === tab;
-      el(`detail-tab-${name}`).setAttribute("aria-selected", String(active));
-      el(`detail-tab-${name}`).tabIndex = active ? 0 : -1;
+      if (!shiftOnly) {
+        el(`detail-tab-${name}`).setAttribute("aria-selected", String(active));
+        el(`detail-tab-${name}`).tabIndex = active ? 0 : -1;
+      }
       el(`detail-${name}`).hidden = !active;
     }
     el("detail-shift-reload").hidden = tab !== "shift";
@@ -68,7 +70,7 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     if (tab === "line" && member === undefined) void run("line", loadLine);
   }
 
-  for (const name of tabs) {
+  for (const name of shiftOnly ? [] : tabs) {
     const button = el(`detail-tab-${name}`);
     button.addEventListener("click", () => showTab(name));
     button.addEventListener("keydown", event => {
@@ -112,7 +114,7 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     const linked = cfg.staff.map((staff, index) => ({ staff, index }))
       .filter(item => item.staff.login === account.username);
     if (linked.length > 1) {
-      notice("shift", "同じアカウントに複数のスタッフが紐づいています。シフト設定画面で重複を解消してください。", true);
+      notice("shift", "同じアカウントに複数の従業員が紐づいています。シフト運用設定で重複を解消してください。", true);
       return;
     }
     if (linked.length === 1) {
@@ -184,6 +186,7 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
       selected = String(index === -1 ? out.staff.length - 1 : index);
       el("detail-shift-link").hidden = true;
       dirty = false;
+      await onShiftSaved();
       notice("shift", "保存しました。次回の自動生成（毎月26日）から反映されます。");
       let months;
       try { months = await shiftApi("/shift/months"); }
@@ -224,82 +227,86 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     notice("line", "");
   }
 
-  el("detail-line-reload").addEventListener("click", () => void run("line", loadLine));
-  for (const action of ["issue", "approve", "unlink"]) {
-    el(`detail-line-${action}`).addEventListener("click", () => void run("line", async () => {
-      if (!member) throw new Error("LINE登録状態を再取得してください。");
-      if (action === "issue" && (member.pending || member.expires_at * 1000 > Date.now())
-          && !confirm(`${member.name}さんの登録コードを発行し直しますか？以前のコード・承認待ちは無効になります。`)) return;
-      if (action === "approve" && (!member.pending
-          || !confirm(`${member.name}さんのLINE表示名が「${member.pending.display_name}」であることを、本人に確認しましたか？`))) return;
-      if (action === "unlink" && !confirm(`${member.name}さんのLINE登録・承認待ちを解除します。未送信の連絡は停止されます。よろしいですか？`)) return;
-      const pendingId = member.pending?.id;
-      member = undefined;
-      for (const button of ["issue", "approve", "unlink"]) el(`detail-line-${button}`).hidden = true;
-      el("detail-line-code").value = "";
-      el("detail-line-code-area").hidden = true;
+  if (!shiftOnly) {
+    el("detail-line-reload").addEventListener("click", () => void run("line", loadLine));
+    for (const action of ["issue", "approve", "unlink"]) {
+      el(`detail-line-${action}`).addEventListener("click", () => void run("line", async () => {
+        if (!member) throw new Error("LINE登録状態を再取得してください。");
+        if (action === "issue" && (member.pending || member.expires_at * 1000 > Date.now())
+            && !confirm(`${member.name}さんの登録コードを発行し直しますか？以前のコード・承認待ちは無効になります。`)) return;
+        if (action === "approve" && (!member.pending
+            || !confirm(`${member.name}さんのLINE表示名が「${member.pending.display_name}」であることを、本人に確認しましたか？`))) return;
+        if (action === "unlink" && !confirm(`${member.name}さんのLINE登録・承認待ちを解除します。未送信の連絡は停止されます。よろしいですか？`)) return;
+        const pendingId = member.pending?.id;
+        member = undefined;
+        for (const button of ["issue", "approve", "unlink"]) el(`detail-line-${button}`).hidden = true;
+        el("detail-line-code").value = "";
+        el("detail-line-code-area").hidden = true;
+        let result;
+        try {
+          result = await lineApi(action, { worker: account.username, pending_id: pendingId, confirm: true });
+        } catch (error) {
+          throw new Error(`LINE操作の結果を確認できません。状態を再取得してください。${error.message}`);
+        }
+        if (action === "issue") {
+          if (typeof result.registration_message !== "string" || !result.registration_message) {
+            throw new Error("登録メッセージを受け取れませんでした。状態を確認して再発行してください。");
+          }
+          el("detail-line-code").value = result.registration_message;
+          el("detail-line-code-area").hidden = false;
+        }
+        try {
+          await loadLine();
+          notice("line", action === "issue" ? "登録メッセージを発行しました。" : "LINE連携を更新しました。");
+        } catch (error) {
+          console.error("LINE登録状態を再取得できません:", error);
+          notice("line", `操作は受け付けられましたが、状態を再取得できません。${error.message}`, true);
+        }
+      }));
+    }
+    el("detail-line-copy").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(el("detail-line-code").value);
+        notice("line", "登録メッセージをコピーしました。");
+      } catch (error) {
+        console.error("登録メッセージのコピーに失敗しました:", error);
+        notice("line", "コピーできませんでした。表示中のメッセージを手動でコピーしてください。", true);
+      }
+    });
+
+    el("detail-password-reset").addEventListener("click", () => void run("password", async () => {
+      if (!confirm(`${account.username} のパスワードを再設定し、既存セッションを失効しますか？`)) return;
+      el("detail-password-result").replaceChildren();
       let result;
       try {
-        result = await lineApi(action, { worker: account.username, pending_id: pendingId, confirm: true });
+        result = await request(`/users/${encodeURIComponent(account.username)}/temporary-password`, { method: "POST" });
       } catch (error) {
-        throw new Error(`LINE操作の結果を確認できません。状態を再取得してください。${error.message}`);
+        throw new Error(`${error.message} 状態を確認し、必要ならもう一度再発行してください。`);
       }
-      if (action === "issue") {
-        if (typeof result.registration_message !== "string" || !result.registration_message) {
-          throw new Error("登録メッセージを受け取れませんでした。状態を確認して再発行してください。");
-        }
-        el("detail-line-code").value = result.registration_message;
-        el("detail-line-code-area").hidden = false;
+      if (typeof result.temporaryPassword !== "string" || !result.temporaryPassword) {
+        throw new Error("仮パスワードを受け取れませんでした。状態を確認し、必要ならもう一度再発行してください。");
       }
-      try {
-        await loadLine();
-        notice("line", action === "issue" ? "登録メッセージを発行しました。" : "LINE連携を更新しました。");
-      } catch (error) {
-        console.error("LINE登録状態を再取得できません:", error);
-        notice("line", `操作は受け付けられましたが、状態を再取得できません。${error.message}`, true);
-      }
+      renderTemporaryPassword(account.username, result.temporaryPassword, el("detail-password-result"),
+        (message, error) => notice("password", message, error));
+      notice("password", result.warning || "仮パスワードを再発行しました。本人に渡してください。", Boolean(result.warning));
     }));
   }
-  el("detail-line-copy").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(el("detail-line-code").value);
-      notice("line", "登録メッセージをコピーしました。");
-    } catch (error) {
-      console.error("登録メッセージのコピーに失敗しました:", error);
-      notice("line", "コピーできませんでした。表示中のメッセージを手動でコピーしてください。", true);
-    }
-  });
-
-  el("detail-password-reset").addEventListener("click", () => void run("password", async () => {
-    if (!confirm(`${account.username} のパスワードを再設定し、既存セッションを失効しますか？`)) return;
-    el("detail-password-result").replaceChildren();
-    let result;
-    try {
-      result = await request(`/users/${encodeURIComponent(account.username)}/temporary-password`, { method: "POST" });
-    } catch (error) {
-      throw new Error(`${error.message} 状態を確認し、必要ならもう一度再発行してください。`);
-    }
-    if (typeof result.temporaryPassword !== "string" || !result.temporaryPassword) {
-      throw new Error("仮パスワードを受け取れませんでした。状態を確認し、必要ならもう一度再発行してください。");
-    }
-    renderTemporaryPassword(account.username, result.temporaryPassword, el("detail-password-result"),
-      (message, error) => notice("password", message, error));
-    notice("password", result.warning || "仮パスワードを再発行しました。本人に渡してください。", Boolean(result.warning));
-  }));
 
   function canClose() {
     if (busy) return false;
     if (dirty && !confirm("未保存のシフト設定を破棄しますか？")) return false;
-    if (el("detail-password-result").childElementCount
+    if (!shiftOnly && el("detail-password-result").childElementCount
         && !confirm("仮パスワードは再表示できません。控えましたか？")) return false;
     return true;
   }
   el("detail-close").addEventListener("click", () => { if (canClose()) dialog.close(); });
   dialog.addEventListener("cancel", event => { if (!canClose()) event.preventDefault(); });
   dialog.addEventListener("close", () => {
-    el("detail-password-result").replaceChildren();
-    el("detail-line-code").value = "";
-    el("detail-line-code-area").hidden = true;
+    if (!shiftOnly) {
+      el("detail-password-result").replaceChildren();
+      el("detail-line-code").value = "";
+      el("detail-line-code-area").hidden = true;
+    }
     cfg = null;
     member = undefined;
     account = null;
@@ -312,11 +319,13 @@ export function initializeEmployeeDetails({ request, renderTemporaryPassword }) 
     cfg = null;
     selected = "";
     dirty = false;
-    el("detail-account").textContent = `${account.displayName || account.username}（${account.username}）`;
-    notice("password", "");
-    notice("line", "");
-    el("detail-line-state").textContent = "";
-    for (const action of ["issue", "approve", "unlink"]) el(`detail-line-${action}`).hidden = true;
+    el("detail-account").textContent = shiftOnly ? account.displayName || account.username : `${account.displayName || account.username}（${account.username}）`;
+    if (!shiftOnly) {
+      notice("password", "");
+      notice("line", "");
+      el("detail-line-state").textContent = "";
+      for (const action of ["issue", "approve", "unlink"]) el(`detail-line-${action}`).hidden = true;
+    }
     showTab("shift");
     dialog.showModal();
     void run("shift", loadShift);

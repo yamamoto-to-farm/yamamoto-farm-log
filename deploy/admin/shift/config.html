@@ -4,9 +4,9 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
-  <title>シフト設定 - 山本農園</title>
+  <title>シフト運用設定 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
-  <link rel="stylesheet" href="./shift.css?v=20261208-config-1">
+  <link rel="stylesheet" href="./shift.css?v=20261209-employees-1">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <link rel="stylesheet" href="/common/css/admin-pages.css?v=20261105-admin-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -15,8 +15,8 @@
   <div id="header"></div>
 
   <div id="page-area" class="page-container" hidden>
-    <h1 class="page-title">シフト設定</h1>
-    <p class="shift-note">時給を含む労務情報です。保存すると非公開バケットの config.json が更新され、<b>次回の自動生成（毎月26日）から反映</b>されます。今月分に反映したい場合は、保存後に Lambda（yamamoto-farm-shift-plan）を手動実行してください。保存前の設定は自動でバックアップされます。</p>
+    <h1 class="page-title">シフト運用設定</h1>
+    <p class="shift-note">全体の目標・予算、勤務時間のルール、TimeTree連携、従業員のシフト設定を管理します。時給を含む設定は非公開で保存され、保存前の設定は自動でバックアップされます。変更は<b>次回の自動生成（毎月26日）から反映</b>されます。保存後、最新のシフト案を再計算することもできます。</p>
 
     <p id="status" role="status" aria-live="polite"></p>
     <button id="retry-load" class="secondary-btn" type="button" hidden>設定を再読み込み</button>
@@ -72,11 +72,21 @@
 
       <section class="card">
         <h2 class="shift-h2">従業員</h2>
-        <p class="shift-note">個別のシフト設定は従業員・ログイン管理の「詳細設定」で編集します。連携の変更やシフト対象からの削除は、この画面で変更後「保存する」を押してください。ページを移動すると未保存の変更は破棄されます。</p>
-        <div id="staff-list"></div>
-        <div class="cfg-actions">
+        <p class="shift-note">表示名を選ぶと個別のシフト設定を編集できます。連携や対象の変更は「連携・対象の管理」で行います。</p>
+        <p class="shift-note" data-help-keep>ページを移動すると未保存の変更は破棄されます。</p>
+        <table class="cfg-employee-table">
+          <thead><tr><th>従業員番号</th><th>表示名</th><th>在籍状態</th></tr></thead>
+          <tbody id="employee-list"></tbody>
+        </table>
+        <p id="employee-list-note" role="status"></p>
+        <details class="cfg-section">
+          <summary class="shift-h2">連携・対象の管理</summary>
+          <p>連携の変更やシフト対象からの削除は、変更後に「保存する」を押してください。</p>
+          <div id="staff-list"></div>
           <button id="sync-employment" class="secondary-btn" type="button">🔄 在籍状況と同期（退職者を外す）</button>
-          <a href="/admin/access.html" class="secondary-btn">従業員・ログイン管理へ</a>
+        </details>
+        <div class="cfg-actions">
+          <a id="access-link" href="/admin/access.html" class="secondary-btn">従業員・ログイン管理へ</a>
         </div>
       </section>
 
@@ -92,7 +102,49 @@
     </div>
   </div>
 
-  <script type="module" src="./config-page.js?v=20261208-config-1"></script>
+  <dialog id="employee-detail-dialog" class="shift-detail-dialog" aria-labelledby="detail-title">
+    <h2 id="detail-title">シフト設定</h2>
+    <p id="detail-account"></p>
+    <section id="detail-shift">
+      <p>シフト運用設定と同じ非公開データを編集します。</p>
+      <p id="detail-shift-status" class="detail-status" role="status" aria-live="polite"></p>
+      <div id="detail-shift-link" hidden>
+        <button id="detail-shift-add" type="button" class="primary-btn">シフト設定を追加</button>
+        <button id="detail-shift-inherit" type="button" class="secondary-btn" hidden>既存の設定を引き継ぐ</button>
+        <div id="detail-shift-choice-area" hidden>
+          <label for="detail-shift-choice">引き継ぐシフト設定</label>
+          <select id="detail-shift-choice" class="form-input"></select>
+        </div>
+      </div>
+      <form id="detail-shift-form" class="detail-shift-fields" hidden>
+        <label>シフトカレンダー表示名<input class="form-input" data-field="name" required>
+          <span class="detail-hint">変更すると、既存のシフト編集と対応しなくなる場合があります。</span></label>
+        <div class="detail-grid">
+          <label>時給（円）<input class="form-input" data-field="hourly" type="number" min="1" required></label>
+          <label>目安日数<input class="form-input" data-field="target" type="number" min="0" step="1"></label>
+        </div>
+        <label class="detail-check"><input data-field="protected" type="checkbox">優先（希望どおりを優先）</label>
+        <fieldset><legend>決まった曜日</legend><div class="detail-weekdays">
+          <label class="detail-weekday"><input data-field="wd" type="checkbox" value="月"><span>月</span></label>
+          <label class="detail-weekday"><input data-field="wd" type="checkbox" value="火"><span>火</span></label>
+          <label class="detail-weekday"><input data-field="wd" type="checkbox" value="水"><span>水</span></label>
+          <label class="detail-weekday"><input data-field="wd" type="checkbox" value="木"><span>木</span></label>
+          <label class="detail-weekday"><input data-field="wd" type="checkbox" value="金"><span>金</span></label>
+          <label class="detail-weekday"><input data-field="wd" type="checkbox" value="土"><span>土</span></label>
+          <label class="detail-weekday"><input data-field="wd" type="checkbox" value="日"><span>日</span></label>
+        </div></fieldset>
+        <label>一致キーワード（カンマ区切り）<input class="form-input" data-field="match"><span class="detail-hint">例：山田, やまだ</span></label>
+        <label>終了の上限<input class="form-input" data-field="latest"><span class="detail-hint">例：日:15:00, 月:15:00</span></label>
+        <label>入れない日（毎月・カンマ区切り）<input class="form-input" data-field="unavailable"><span class="detail-hint">例：5, 15, 25</span></label>
+      </form>
+    </section>
+    <div class="cfg-actions">
+      <button id="detail-shift-reload" type="button" class="secondary-btn">読み直す</button>
+      <button id="detail-shift-save" type="submit" form="detail-shift-form" class="primary-btn" hidden>保存</button>
+      <button id="detail-close" type="button" class="secondary-btn">閉じる</button>
+    </div>
+  </dialog>
+  <script type="module" src="./config-page.js?v=20261209-employees-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

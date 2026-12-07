@@ -139,7 +139,7 @@ test("shift configuration waits for save acknowledgement before offering regener
     },
   });
   vm.runInContext(strip(read("admin/shift/config-page.js")), context);
-  vm.runInContext("cfg={_revision:'\"v1\"'}; collectGlobals=()=>{}; collectStaff=()=>[]; api=saveFixture; offerRegenerate=async()=>markRegenerated();", context);
+  vm.runInContext("cfg={_revision:'\"v1\"'}; collectGlobals=()=>{}; collectStaff=()=>[]; renderEmployees=()=>{}; api=saveFixture; offerRegenerate=async()=>markRegenerated();", context);
   const pending = context.save();
   await new Promise(resolve => setImmediate(resolve));
   assert.match(messages[0], /設定を保存しました/);
@@ -208,6 +208,44 @@ test("shift employee list preserves settings and does not infer a login", () => 
   });
   context.syncEmployment();
   assert.deepEqual(snapshot().map(item => item.name), ["Alice", "Missing"]);
+});
+
+test("shift employee table blocks opening while page edits are unsaved and exposes unresolved links", () => {
+  const elements = {};
+  function node() {
+    return {
+      children: [], listeners: {}, textContent: "",
+      append(...children) { this.children.push(...children); },
+      appendChild(child) { this.children.push(child); },
+      replaceChildren() { this.children = []; },
+      addEventListener(type, fn) { this.listeners[type] = fn; },
+    };
+  }
+  elements["employee-list"] = node();
+  elements["employee-list-note"] = node();
+  const opened = [], warnings = [];
+  const context = vm.createContext({
+    window: { addEventListener() {} },
+    alert: message => warnings.push(message),
+    document: { createElement: node, getElementById: id => elements[id] },
+    openFixture: employee => opened.push(employee),
+  });
+  vm.runInContext(strip(read("admin/shift/config-page.js")), context);
+  vm.runInContext(`employees=[{username:"alice",displayName:"Alice",employeeNumber:"Y01",employmentStatus:"on_leave"}];
+    cfg={staff:[{name:"Unlinked",login:""},{name:"A",login:"alice"},{name:"B",login:"alice"}]};
+    openDetails=openFixture; renderEmployees();`, context);
+  const cells = elements["employee-list"].children[0].children;
+  assert.equal(cells[0].textContent, "Y01");
+  assert.equal(cells[2].textContent, "休職");
+  assert.match(elements["employee-list-note"].textContent, /未連携.*複数/);
+  const button = cells[1].children[0];
+  vm.runInContext("dirty=true", context);
+  button.listeners.click();
+  assert.equal(opened.length, 0);
+  assert.match(warnings[0], /未保存/);
+  vm.runInContext("dirty=false", context);
+  button.listeners.click();
+  assert.equal(opened[0].username, "alice");
 });
 
 test("shift configuration return links resolve to the page that opened them", () => {
