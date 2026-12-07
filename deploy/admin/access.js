@@ -1,5 +1,5 @@
 import { verifyLocalAuth } from "/common/ui.js";
-import { ensureToken } from "/photos/auth.js?v=20261207-cognito-groups";
+import { ensureToken, ADMIN_ACCESS_CACHE_KEY } from "/photos/auth.js?v=20261207-account-cache-1";
 import { renderHeader } from "/common/header.js?v=1.1";
 import { loadSortPreference, saveSortPreference } from "/common/sort-preference.js?v=1";
 import { USERS_API_BASE_URL } from "./users-api-config.js";
@@ -36,6 +36,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   const showRetired = document.getElementById("show-retired-users");
   const noVisibleUsers = document.getElementById("no-visible-users");
   const status = document.getElementById("users-status");
+  const lastUpdated = document.getElementById("users-last-updated");
   const createForm = document.getElementById("create-user-form");
   const createButton = document.getElementById("create-user-btn");
   const createDialog = document.getElementById("create-user-dialog");
@@ -50,6 +51,13 @@ window.addEventListener("DOMContentLoaded", async () => {
   const statusSave = document.getElementById("save-account-status-btn");
   const statusClose = document.getElementById("close-account-status-btn");
   let accounts = [];
+  let updatedAt = null;
+  let cacheWarning = "";
+  let cacheStored = false;
+  let requestGeneration = 0;
+  let pendingMutations = 0;
+  const cacheOwner = window.currentHuman;
+  const authSessionId = localStorage.getItem("authSessionId");
   const savedSort = loadSortPreference(SORT_PREFERENCE_KEY, Object.keys(SORT_LABELS));
   let sortField = savedSort?.field || "";
   let sortDirection = savedSort?.direction || 1;
@@ -100,6 +108,73 @@ window.addEventListener("DOMContentLoaded", async () => {
     status.style.color = isError ? "#b42318" : "";
   }
 
+  function showLastUpdated(fromCache = false, stale = false) {
+    const time = updatedAt === null ? "未取得" : new Date(updatedAt).toLocaleString("ja-JP", { timeZone: "Asia/Tokyo" });
+    lastUpdated.textContent = `最終取得：${time}${fromCache ? "（キャッシュ表示）" : ""}。`
+      + (stale ? "変更結果が未確認です。再読込してください。" : "別の場所での変更は「Cognitoから再読込」で反映されます。")
+      + (cacheWarning ? ` ${cacheWarning}` : "");
+  }
+
+  function discardCache() {
+    requestGeneration++;
+    try {
+      sessionStorage.removeItem(ADMIN_ACCESS_CACHE_KEY);
+      cacheStored = false;
+    } catch (error) {
+      console.warn("従業員一覧キャッシュを削除できません:", error);
+      cacheWarning = "ブラウザーのキャッシュを削除できませんでした。";
+      showLastUpdated(false, true);
+      if (cacheStored) throw new Error("古いキャッシュを削除できないため変更できません。ブラウザーの設定を確認してください。");
+    }
+    showLastUpdated(false, true);
+  }
+
+  function readCache() {
+    if (!cacheOwner || !authSessionId) {
+      cacheWarning = "ログインセッションを確認できないため、キャッシュを利用しません。";
+      return null;
+    }
+    try {
+      const raw = sessionStorage.getItem(ADMIN_ACCESS_CACHE_KEY);
+      if (!raw) return null;
+      const cached = JSON.parse(raw);
+      if (cached.owner !== cacheOwner || cached.sessionId !== authSessionId) {
+        sessionStorage.removeItem(ADMIN_ACCESS_CACHE_KEY);
+        return null;
+      }
+      if (!Number.isFinite(cached.updatedAt) || cached.updatedAt <= 0 ||
+          !Array.isArray(cached.users) || !cached.users.every(account =>
+            account && typeof account.username === "string" && typeof account.enabled === "boolean" &&
+            typeof account.displayName === "string" && typeof account.employeeNumber === "string" &&
+            typeof account.profileComplete === "boolean" &&
+            ["admin", "family", "worker", null].includes(account.role) &&
+            ["assigned", "unassigned", "ambiguous"].includes(account.roleState) &&
+            Object.hasOwn(EMPLOYMENT_LABELS, account.employmentStatus))) {
+        throw new Error("従業員一覧キャッシュの形式が不正です。");
+      }
+      cacheStored = true;
+      return cached;
+    } catch (error) {
+      console.warn("従業員一覧キャッシュを読み込めません:", error);
+      cacheWarning = "キャッシュを利用できないため、Cognitoから取得します。";
+      return null;
+    }
+  }
+
+  function writeCache(users, timestamp) {
+    if (!cacheOwner || !authSessionId || pendingMutations) return;
+    try {
+      sessionStorage.setItem(ADMIN_ACCESS_CACHE_KEY, JSON.stringify({
+        owner: cacheOwner, sessionId: authSessionId, updatedAt: timestamp, users
+      }));
+      cacheStored = true;
+      cacheWarning = "";
+    } catch (error) {
+      console.warn("従業員一覧キャッシュを保存できません:", error);
+      cacheWarning = "ブラウザーにキャッシュできませんでした。次回は再取得します。";
+    }
+  }
+
   async function request(path, options = {}) {
     const baseUrl = String(USERS_API_BASE_URL || "").replace(/\/+$/, "");
     if (!baseUrl) {
@@ -108,24 +183,36 @@ window.addEventListener("DOMContentLoaded", async () => {
     const token = await ensureToken();
     if (!token) throw new Error("ログインが切れています。再ログインしてください。");
 
-    const response = await fetch(`${baseUrl}${path}`, {
-      ...options,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(options.body ? { "Content-Type": "application/json" } : {}),
-        ...options.headers
-      },
-      cache: "no-store"
-    });
-    const text = await response.text();
-    let data;
-    try {
-      data = text ? JSON.parse(text) : {};
-    } catch {
-      throw new Error(`ユーザー管理APIの応答が不正です（HTTP ${response.status}）。`);
+    const mutatingAccounts = options.method === "PATCH" || (options.method === "POST" && path === "/users");
+    if (mutatingAccounts) {
+      discardCache();
+      pendingMutations++;
     }
-    if (!response.ok) throw new Error(data.error || `ユーザー管理APIに失敗しました（HTTP ${response.status}）。`);
-    return data;
+    try {
+      const response = await fetch(`${baseUrl}${path}`, {
+        ...options,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          ...(options.body ? { "Content-Type": "application/json" } : {}),
+          ...options.headers
+        },
+        cache: "no-store"
+      });
+      const text = await response.text();
+      let data;
+      try {
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        throw new Error(`ユーザー管理APIの応答が不正です（HTTP ${response.status}）。`);
+      }
+      if (!response.ok) throw new Error(data.error || `ユーザー管理APIに失敗しました（HTTP ${response.status}）。`);
+      return data;
+    } finally {
+      if (mutatingAccounts) {
+        pendingMutations--;
+        discardCache();
+      }
+    }
   }
 
   const openEmployeeDetails = initializeEmployeeDetails({ request, renderTemporaryPassword });
@@ -332,8 +419,13 @@ window.addEventListener("DOMContentLoaded", async () => {
             method: "PATCH",
             body: JSON.stringify(changes)
           });
-          await reloadUsers(false);
-          setStatus(result.warning || "Cognitoアカウントを更新しました。");
+          try {
+            await reloadUsers(false);
+            setStatus(result.warning || "Cognitoアカウントを更新しました。", Boolean(result.warning));
+          } catch (error) {
+            console.error("Cognitoユーザー一覧の更新に失敗しました:", error);
+            setStatus(`Cognitoアカウントは更新されましたが、一覧を更新できませんでした: ${error.message}`, true);
+          }
         } catch (error) {
           console.error("Cognitoアカウントの更新に失敗しました:", error);
           setStatus(error.message, true);
@@ -358,11 +450,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   }
 
   async function reloadUsers(showLoading = true) {
+    const generation = ++requestGeneration;
     if (showLoading) setStatus("Cognitoユーザーを読み込んでいます…");
     const result = await request("/users");
+    if (generation !== requestGeneration) throw new Error("更新中に一覧が変更されました。もう一度再読込してください。");
     if (!Array.isArray(result.users)) throw new Error("Cognitoユーザー一覧の形式が不正です。");
     accounts = result.users;
+    updatedAt = Date.now();
+    writeCache(accounts, updatedAt);
     renderAccounts(accounts);
+    showLastUpdated(false, Boolean(pendingMutations));
     if (showLoading) setStatus(`${result.users.length} 件のCognitoユーザーを読み込みました。`);
     return result.users;
   }
@@ -491,14 +588,25 @@ window.addEventListener("DOMContentLoaded", async () => {
       await reloadUsers();
     } catch (error) {
       console.error("Cognitoユーザー一覧の読込に失敗しました:", error);
+      if (updatedAt === null) showLastUpdated();
       setStatus(error.message, true);
     }
   });
 
   try {
-    await reloadUsers();
+    const cached = readCache();
+    if (cached) {
+      accounts = cached.users;
+      updatedAt = cached.updatedAt;
+      renderAccounts(accounts);
+      showLastUpdated(true);
+      setStatus(`${accounts.length} 件のCognitoユーザーをキャッシュから表示しています。`);
+    } else {
+      await reloadUsers();
+    }
   } catch (error) {
     console.error("Cognitoユーザー一覧の読込に失敗しました:", error);
+    if (updatedAt === null) showLastUpdated();
     setStatus(error.message, true);
   }
 });

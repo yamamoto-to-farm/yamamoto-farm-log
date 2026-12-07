@@ -30,3 +30,11 @@ test("access token groups determine the application role", () => {
   assert.equal(vm.runInContext("getCognitoRole()", context), "worker");
   assert.equal(vm.runInContext("getUsername()", context), "test-user");
 });
+
+test("clearing the Cognito session also removes the tab's employee cache", () => {
+  const removed = [];
+  context.localStorage = { removeItem: key => removed.push(key) };
+  context.sessionStorage = { removeItem: key => removed.push(key) };
+  vm.runInContext("clearSession()", context);
+  assert.deepEqual(removed, ["farm-photo-session", "farm-admin-accounts-cache-v1"]);
+});

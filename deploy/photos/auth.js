@@ -2,6 +2,7 @@ import { config } from "./config.js";
 
 const SESSION = "farm-photo-session";
 const TRANSACTION = "farm-photo-login";
+export const ADMIN_ACCESS_CACHE_KEY = "farm-admin-accounts-cache-v1";
 
 function base64url(bytes) {
   return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -9,6 +10,11 @@ function base64url(bytes) {
 
 export function clearSession() {
   localStorage.removeItem(SESSION);
+  try {
+    sessionStorage.removeItem(ADMIN_ACCESS_CACHE_KEY);
+  } catch (error) {
+    console.warn("[auth] 従業員一覧キャッシュを削除できませんでした:", error);
+  }
 }
 
 function readSession() {
