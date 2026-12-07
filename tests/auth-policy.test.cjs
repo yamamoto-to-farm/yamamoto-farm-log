@@ -82,6 +82,14 @@ test("the public profile's active flag does not determine Cognito access", async
   assert.equal(await vm.runInContext("verifyLocalAuth({ noRedirect: true })", context), true);
 });
 
+test("work selectors hide unavailable profiles without changing login authorization", () => {
+  const { context } = setup();
+  assert.equal(vm.runInContext('isSelectableWorker({role:"worker", active:true, availableForWork:false})', context), false);
+  assert.equal(vm.runInContext('isSelectableWorker({role:"family", active:true, availableForWork:false})', context), false);
+  assert.equal(vm.runInContext('isSelectableWorker({role:"worker", active:true})', context), true);
+  assert.equal(vm.runInContext('isSelectableWorker({role:"worker", employmentStatus:"retired"})', context), false);
+});
+
 test("explicit sensitive paths still require reauthentication", async () => {
   const { context, audits } = setup({ prefixes: ["/admin/"] });
   assert.equal(await vm.runInContext("verifyLocalAuth({ noRedirect: true })", context), false);

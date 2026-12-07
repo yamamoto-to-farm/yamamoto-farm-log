@@ -113,7 +113,7 @@ const snapshot = () => JSON.stringify([selectedFamily, selectedParts, selectedFa
   el("plan-memo").value, el("plan-reporter").value, el("plan-off").checked, el("plan-off-reason").value, el("plan-kind").value]);
 const canDiscard = () => snapshot() === cleanSnapshot || confirm("入力中の予定を破棄しますか？");
 const activeParts = () => workerMaster.filter(worker =>
-  worker.role === "worker" && worker.active !== false && worker.employmentStatus !== "retired"
+  worker.role === "worker" && worker.active !== false && worker.employmentStatus !== "retired" && worker.availableForWork !== false
 );
 const selectableParts = () => activeParts().filter(worker => shiftEligible === null || shiftEligible.has(worker.display));
 const inferKind = () => selectedFamily.length ? selectedParts.length ? "mixed" : "family"
@@ -171,7 +171,7 @@ function renderWorkers() {
   const mode = el("plan-kind").value;
   el("plan-workers").textContent = [...selectedFamily, ...selectedParts].join(" / ") || "未選択";
   const familyContacts = workerMaster.filter(worker =>
-    worker.role === "family" && worker.active !== false && selectedFamily.includes(worker.display)
+    worker.role === "family" && worker.active !== false && worker.availableForWork !== false && selectedFamily.includes(worker.display)
   );
   selectedFamilyRecipients = selectedFamilyRecipients.filter(name => familyContacts.some(worker => worker.display === name));
   el("family-recipients").innerHTML = familyContacts.map(worker =>
@@ -509,11 +509,13 @@ async function loadShift() {
     let items = applyAdjustments(plan, scenario, edits.overrides || {}, edits.base || null);
     if (edits.autofit) items = fitRemaining(plan, items, scenario.budget_max, edits.base || null).items;
     const groups = new Map();
+    const activeNames = new Set(activeParts().map(worker => worker.display));
     for (const item of items.filter(item => item.date === date && !["hold", "skip"].includes(item.status) && item.proposed_hours > 0)) {
+      const name = resolveShiftWorker(item.person, settings.staff || plan.staff || [], workerMaster.filter(worker => worker.role === "worker"));
+      if (!activeNames.has(name)) continue;
       const start = toInputTime(item.start || ""), end = toInputTime(item.proposed_end || "");
       const key = `${start}|${end}`;
       if (!groups.has(key)) groups.set(key, { names: [], start, end });
-      const name = resolveShiftWorker(item.person, settings.staff || plan.staff || [], activeParts());
       if (!groups.get(key).names.includes(name)) groups.get(key).names.push(name);
     }
     shiftGroups = [...groups.values()];
@@ -586,7 +588,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       notice("この日のシフトにいるパート従業員を確認できません。シフトを読み込み直してください。", true); return;
     }
     const family = ["family", "mixed"].includes(mode)
-      ? workerMaster.filter(worker => ["admin", "family"].includes(worker.role) && worker.active !== false) : [];
+      ? workerMaster.filter(worker => ["admin", "family"].includes(worker.role) && worker.active !== false && worker.availableForWork !== false) : [];
     const parts = mode === "family" ? [] : selectableParts();
     const workers = [...family, ...parts];
     const descriptions = Object.fromEntries(workers.map(worker => {

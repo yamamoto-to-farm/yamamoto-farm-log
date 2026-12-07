@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/common/css/main.css?v=1">
   <style>
+    .recent-page.admin-page { --page-width: 1200px; }
     .admin-page .account-dialog {
       box-sizing: border-box;
       width: min(520px, calc(100% - 32px));
@@ -27,10 +28,11 @@
       white-space: normal;
     }
     .admin-page .account-table :is(th, td) { overflow-wrap: anywhere; }
-    .admin-page .account-table th:nth-child(1) { width: 21%; }
+    .admin-page .account-table th:nth-child(1) { width: 13%; }
     .admin-page .account-table th:nth-child(2) { width: 17%; }
-    .admin-page .account-table th:nth-child(3) { box-sizing: border-box; width: 190px; white-space: nowrap; }
-    .admin-page .account-table th:nth-child(4) { width: 10%; }
+    .admin-page .account-table th:nth-child(3) { width: 15%; }
+    .admin-page .account-table th:nth-child(4) { box-sizing: border-box; width: 215px; white-space: nowrap; }
+    .admin-page .account-table th:nth-child(5) { width: 12%; }
     .account-table :is(input:not([type="checkbox"]), select) {
       box-sizing: border-box;
       width: 100%;
@@ -38,9 +40,13 @@
     }
     .account-actions { display: flex; flex-wrap: wrap; gap: 6px; }
     .account-actions button { margin: 0; white-space: normal; }
+    .account-sort-button { border: 0; padding: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+    .account-sort-button:focus-visible { outline: 2px solid #287b52; outline-offset: 3px; }
+    .account-mobile-sort { display: none; }
     .account-dialog-actions button { margin: 0; }
     #temporary-password-result code { overflow-wrap: anywhere; }
-    @media (max-width: 720px) {
+    @media (max-width: 900px) {
+      .account-mobile-sort { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
       .admin-page .account-table, .account-table tbody, .account-table tr, .account-table td { display: block; width: 100%; }
       .account-table thead { display: none; }
       .account-table tr { box-sizing: border-box; border: 1px solid var(--panel-border); border-radius: 8px; margin-bottom: 12px; }
@@ -65,10 +71,11 @@
       <a class="secondary-btn" href="/admin/shift/config.html">シフトのスタッフ・設定</a>
       <a class="secondary-btn" href="/admin/index.html">管理ページに戻る</a>
       <button id="reload-users-btn" class="secondary-btn" type="button">Cognitoから再読込</button>
-      <button id="open-create-user-btn" class="primary-btn" type="button">アカウントを追加</button>
+      <button id="open-create-user-btn" class="primary-btn" type="button">従業員を追加</button>
+      <button id="open-account-status-btn" class="secondary-btn" type="button">従業員を削除</button>
     </div>
     <dialog id="create-user-dialog" class="account-dialog" aria-labelledby="create-user-title">
-      <h2 id="create-user-title">アカウントを追加</h2>
+      <h2 id="create-user-title">従業員を追加</h2>
       <p class="info-line">招待メールは送信されません。作成後に表示される仮パスワードを本人に渡してください。</p>
       <form id="create-user-form">
         <div class="form-row">
@@ -95,15 +102,43 @@
         </div>
       </form>
     </dialog>
+    <dialog id="account-status-dialog" class="account-dialog" aria-labelledby="account-status-title">
+      <h2 id="account-status-title">従業員の利用状態</h2>
+      <p class="info-line">無効にするとログインできなくなり、退職扱いになります。アカウントと過去の記録は削除されません。</p>
+      <form id="account-status-form">
+        <div class="form-row">
+          <label class="form-label" for="status-username">アカウント</label>
+          <select id="status-username" class="form-input" required></select>
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="status-enabled">利用状態</label>
+          <select id="status-enabled" class="form-input" required>
+            <option value="true">有効</option>
+            <option value="false">無効</option>
+          </select>
+        </div>
+        <p id="account-status-message" class="account-dialog-status" role="status" aria-live="polite"></p>
+        <div class="account-dialog-actions">
+          <button id="save-account-status-btn" class="primary-btn" type="submit">保存</button>
+          <button id="close-account-status-btn" class="secondary-btn" type="button">閉じる</button>
+        </div>
+      </form>
+    </dialog>
     <section class="card" aria-labelledby="user-list-title">
       <h2 id="user-list-title">Cognitoアカウント</h2>
       <p class="info-line">権限はCognitoグループから表示しています。Cognitoにあるが従業員プロフィールが未登録のアカウントもここに表示されます。</p>
       <div id="temporary-password-result" aria-live="polite"></div>
+      <div id="account-mobile-sort" class="account-mobile-sort" aria-label="並び替え">
+        <span>並び替え：</span>
+        <button type="button" class="account-sort-button" data-sort="employeeNumber">従業員番号 ⇅</button>
+        <button type="button" class="account-sort-button" data-sort="role">権限 ⇅</button>
+        <button type="button" class="account-sort-button" data-sort="employmentStatus">在籍状態 ⇅</button>
+      </div>
       <div id="employee-list"></div>
     </section>
   </main>
   <div id="modal-container"></div>
-  <script type="module" src="/admin/access.js?v=20261207-layout-1"></script>
+  <script type="module" src="/admin/access.js?v=20261207-employment-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

@@ -17,6 +17,22 @@ Parameters:
     Default: https://d3sscxnlo0qnhe.cloudfront.net
 
 Resources:
+  StaffMetadataBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      VersioningConfiguration:
+        Status: Enabled
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
   UserManagementApi:
     Type: AWS::Serverless::HttpApi
     Properties:
@@ -58,6 +74,7 @@ Resources:
           EXPECTED_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}"
           WORKERS_BUCKET: !Ref WorkersBucket
           WORKERS_KEY: data/workers.json
+          STAFF_METADATA_BUCKET: !Ref StaffMetadataBucket
       Policies:
         - Version: "2012-10-17"
           Statement:
@@ -86,6 +103,14 @@ Resources:
                 - s3:GetObject
                 - s3:PutObject
               Resource: !Sub "arn:${AWS::Partition}:s3:::${WorkersBucket}/data/.locks/user-management.json"
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub "${StaffMetadataBucket.Arn}/staff/metadata.json"
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !GetAtt StaffMetadataBucket.Arn
       Events:
         ListUsers:
           Type: HttpApi

@@ -15,6 +15,10 @@ and never uses those fields to grant application access.
 - `PATCH /users/{username}`: updates profile name, one role group, or enabled
   state. Disabling an account keeps its Cognito user and profile for history,
   then revokes refresh sessions. It does not hard-delete users.
+- `PATCH /users/{username}` also accepts an optional `employeeNumber` and an
+  `employmentStatus` of `active` or `on_leave`. Leave does not change Cognito
+  access. A disabled account is shown as `retired`; re-enabling it returns
+  it to `active`.
 - `POST /users/{username}/temporary-password`: replaces the user's password
   with a new temporary password and attempts to revoke existing sessions.
 
@@ -45,6 +49,16 @@ prevent simultaneous removal of the last administrator. Concurrent requests
 receive a conflict and should be retried. A lock expires after 60 seconds if
 the function stops without releasing it; keep the Lambda timeout below this
 lease. Cognito console operations do not participate in this lock.
+
+The stack creates a versioned, public-access-blocked S3 bucket for employee
+numbers and leave status. This bucket is retained on stack deletion or
+replacement; preserve and restore its contents when migrating stacks. Only the
+admin management API accesses it. The public `data/workers.json` does not
+include those fields, but its `availableForWork` flag indicates whether each
+person is selectable for work. Work-entry and daily-plan selectors omit
+unavailable people; existing work records and shift configuration are retained.
+Deploy the updated API and bucket before publishing the updated frontend, and
+verify that the management API can access the bucket.
 
 New users receive a generated temporary password in the admin page once. Share
 it with the employee through the existing out-of-band process; the API does not

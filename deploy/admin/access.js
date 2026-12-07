@@ -8,6 +8,8 @@ const ROLE_LABELS = {
   family: "家族",
   worker: "従業員"
 };
+const EMPLOYMENT_LABELS = { active: "在籍", on_leave: "休職", retired: "退職" };
+const SORT_LABELS = { employeeNumber: "従業員番号", role: "権限", employmentStatus: "在籍状態" };
 
 window.addEventListener("DOMContentLoaded", async () => {
   const authenticated = await verifyLocalAuth();
@@ -29,6 +31,16 @@ window.addEventListener("DOMContentLoaded", async () => {
   const closeCreateButton = document.getElementById("close-create-user-btn");
   const createStatus = document.getElementById("create-user-status");
   const passwordResult = document.getElementById("temporary-password-result");
+  const accountStatusDialog = document.getElementById("account-status-dialog");
+  const accountStatusForm = document.getElementById("account-status-form");
+  const statusUsername = document.getElementById("status-username");
+  const statusEnabled = document.getElementById("status-enabled");
+  const statusMessage = document.getElementById("account-status-message");
+  const statusSave = document.getElementById("save-account-status-btn");
+  const statusClose = document.getElementById("close-account-status-btn");
+  let accounts = [];
+  let sortField = "";
+  let sortDirection = 1;
 
   document.getElementById("open-create-user-btn").addEventListener("click", () => {
     createStatus.textContent = "";
@@ -37,6 +49,32 @@ window.addEventListener("DOMContentLoaded", async () => {
   closeCreateButton.addEventListener("click", () => createDialog.close());
   createDialog.addEventListener("cancel", event => {
     if (createButton.disabled) event.preventDefault();
+  });
+
+  document.getElementById("open-account-status-btn").addEventListener("click", () => {
+    statusUsername.replaceChildren();
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "選択してください";
+    statusUsername.appendChild(placeholder);
+    for (const account of accounts) {
+      const option = document.createElement("option");
+      option.value = account.username;
+      option.textContent = `${account.displayName || account.username}（${account.username}・${account.enabled ? "有効" : "無効"}）`;
+      statusUsername.appendChild(option);
+    }
+    statusEnabled.value = "true";
+    statusMessage.textContent = accounts.length ? "" : "アカウントがありません。一覧を再読み込みしてください。";
+    accountStatusDialog.showModal();
+  });
+  statusUsername.addEventListener("change", () => {
+    const account = accounts.find(item => item.username === statusUsername.value);
+    statusMessage.textContent = "";
+    if (account) statusEnabled.value = String(account.enabled);
+  });
+  statusClose.addEventListener("click", () => accountStatusDialog.close());
+  accountStatusDialog.addEventListener("cancel", event => {
+    if (statusSave.disabled) event.preventDefault();
   });
 
   function setStatus(message, isError = false) {
@@ -94,9 +132,45 @@ window.addEventListener("DOMContentLoaded", async () => {
     return select;
   }
 
-  function renderAccounts(accounts) {
+  function sortRows() {
+    const body = list.querySelector("tbody");
+    if (!body || !sortField) return;
+    const rows = [...body.querySelectorAll("tr")];
+    function sortValue(row) {
+      const input = row.querySelector(`[data-sort-field="${sortField}"]`);
+      return input.tagName === "SELECT" ? input.selectedOptions[0]?.textContent || "" : input.value.trim();
+    }
+    rows.sort((a, b) => {
+      const first = sortValue(a), second = sortValue(b);
+      if (!first || !second) return first ? -1 : second ? 1 : 0;
+      return sortDirection * first.localeCompare(second, "ja", { numeric: true, sensitivity: "base" });
+    });
+    body.append(...rows);
+    for (const button of document.querySelectorAll("[data-sort]")) {
+      const selected = button.dataset.sort === sortField;
+      button.textContent = (button.dataset.sortLabel || SORT_LABELS[button.dataset.sort]) + (selected ? (sortDirection === 1 ? " ▲" : " ▼") : " ⇅");
+      button.setAttribute("aria-label", `${SORT_LABELS[button.dataset.sort]}で並び替え${selected ? (sortDirection === 1 ? "（昇順）" : "（降順）") : ""}`);
+      const th = button.closest("th");
+      if (th) {
+        if (selected) th.setAttribute("aria-sort", sortDirection === 1 ? "ascending" : "descending");
+        else th.removeAttribute("aria-sort");
+      }
+    }
+  }
+
+  function chooseSort(field) {
+    if (sortField === field) sortDirection *= -1;
+    else { sortField = field; sortDirection = 1; }
+    sortRows();
+  }
+
+  document.querySelectorAll("#account-mobile-sort [data-sort]").forEach(button => {
+    button.addEventListener("click", () => chooseSort(button.dataset.sort));
+  });
+
+  function renderAccounts(items) {
     list.replaceChildren();
-    if (!accounts.length) {
+    if (!items.length) {
       const empty = document.createElement("p");
       empty.className = "info-line";
       empty.textContent = "Cognitoユーザーはまだ登録されていません。";
@@ -108,19 +182,43 @@ window.addEventListener("DOMContentLoaded", async () => {
     table.className = "employee-table account-table";
     const thead = document.createElement("thead");
     const heading = document.createElement("tr");
-    for (const label of ["表示名", "Cognitoユーザー名", "権限（Cognitoグループ）", "利用状態", "操作"]) {
+    for (const [label, field] of [
+      ["従業員番号", "employeeNumber"], ["表示名", ""], ["Cognitoユーザー名", ""],
+      ["権限（Cognitoグループ）", "role"], ["在籍状態", "employmentStatus"], ["操作", ""]
+    ]) {
       const th = document.createElement("th");
       th.scope = "col";
-      th.textContent = label;
+      if (field) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "account-sort-button";
+        button.dataset.sort = field;
+        button.dataset.sortLabel = label;
+        button.textContent = `${label} ⇅`;
+        button.setAttribute("aria-label", `${SORT_LABELS[field]}で並び替え`);
+        button.addEventListener("click", () => chooseSort(field));
+        th.appendChild(button);
+      } else th.textContent = label;
       heading.appendChild(th);
     }
     thead.appendChild(heading);
     table.appendChild(thead);
 
     const tbody = document.createElement("tbody");
-    for (const account of accounts) {
+    for (const account of items) {
       const row = document.createElement("tr");
       row.className = "employee-row";
+
+      const numberCell = document.createElement("td");
+      numberCell.dataset.label = "従業員番号";
+      const numberInput = document.createElement("input");
+      numberInput.className = "form-input";
+      numberInput.dataset.sortField = "employeeNumber";
+      numberInput.setAttribute("aria-label", `${account.username} の従業員番号`);
+      numberInput.maxLength = 64;
+      numberInput.value = account.employeeNumber || "";
+      numberCell.appendChild(numberInput);
+      row.appendChild(numberCell);
 
       const displayCell = document.createElement("td");
       displayCell.dataset.label = "表示名";
@@ -138,6 +236,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       const roleCell = document.createElement("td");
       roleCell.dataset.label = "権限（Cognitoグループ）";
       const roleSelect = makeRoleSelect(account);
+      roleSelect.dataset.sortField = "role";
       roleSelect.setAttribute("aria-label", `${account.username} の権限`);
       roleCell.appendChild(roleSelect);
       if (account.roleState === "ambiguous") {
@@ -147,18 +246,23 @@ window.addEventListener("DOMContentLoaded", async () => {
       }
       row.appendChild(roleCell);
 
-      const enabledCell = document.createElement("td");
-      enabledCell.dataset.label = "利用状態";
-      const enabledLabel = document.createElement("label");
-      const enabledInput = document.createElement("input");
-      enabledInput.type = "checkbox";
-      enabledInput.checked = account.enabled;
-      enabledLabel.append(enabledInput, document.createTextNode(account.enabled ? " 有効" : " 停止中"));
-      enabledInput.addEventListener("change", () => {
-        enabledLabel.lastChild.textContent = enabledInput.checked ? " 有効" : " 停止中";
-      });
-      enabledCell.appendChild(enabledLabel);
-      row.appendChild(enabledCell);
+      const employmentCell = document.createElement("td");
+      employmentCell.dataset.label = "在籍状態";
+      const employmentSelect = document.createElement("select");
+      employmentSelect.className = "form-input";
+      employmentSelect.dataset.sortField = "employmentStatus";
+      employmentSelect.setAttribute("aria-label", `${account.username} の在籍状態`);
+      for (const [value, label] of Object.entries(EMPLOYMENT_LABELS)) {
+        if (account.enabled && value === "retired" || !account.enabled && value !== "retired") continue;
+        const option = document.createElement("option");
+        option.value = value;
+        option.textContent = label;
+        employmentSelect.appendChild(option);
+      }
+      employmentSelect.value = account.enabled ? account.employmentStatus : "retired";
+      employmentSelect.disabled = !account.enabled;
+      employmentCell.appendChild(employmentSelect);
+      row.appendChild(employmentCell);
 
       const actionCell = document.createElement("td");
       actionCell.dataset.label = "操作";
@@ -171,12 +275,13 @@ window.addEventListener("DOMContentLoaded", async () => {
       saveButton.addEventListener("click", async () => {
         const displayName = displayInput.value.trim();
         const role = roleSelect.value;
-        const enabled = enabledInput.checked;
+        const employeeNumber = numberInput.value.trim();
+        const employmentStatus = employmentSelect.value;
         if (!account.profileComplete && !displayName) {
           setStatus(`「${account.username}」の表示名を入力してください。`, true);
           return;
         }
-        if (enabled && !role) {
+        if (account.enabled && !role) {
           setStatus(`「${account.username}」を有効にする前にCognitoの権限を設定してください。`, true);
           return;
         }
@@ -184,16 +289,14 @@ window.addEventListener("DOMContentLoaded", async () => {
         const changes = {};
         if (displayName !== account.displayName) changes.displayName = displayName;
         if (role && role !== account.role) changes.role = role;
-        if (enabled !== account.enabled) changes.enabled = enabled;
+        if (employeeNumber !== (account.employeeNumber || "")) changes.employeeNumber = employeeNumber;
+        if (account.enabled && employmentStatus !== account.employmentStatus) changes.employmentStatus = employmentStatus;
         if (!Object.keys(changes).length) {
           setStatus("変更はありません。");
           return;
         }
         const roleChanged = Boolean(changes.role);
-        const disabling = changes.enabled === false;
-        const message = disabling
-          ? "このCognitoアカウントを無効化し、作業記録の表示名は保持します。続けますか？"
-          : roleChanged
+        const message = roleChanged
             ? "Cognitoグループを変更し、既存セッションを失効します。続けますか？"
             : "プロフィールを更新します。続けますか？";
         if (!confirm(message)) return;
@@ -245,13 +348,15 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
     table.appendChild(tbody);
     list.appendChild(table);
+    sortRows();
   }
 
   async function reloadUsers(showLoading = true) {
     if (showLoading) setStatus("Cognitoユーザーを読み込んでいます…");
     const result = await request("/users");
     if (!Array.isArray(result.users)) throw new Error("Cognitoユーザー一覧の形式が不正です。");
-    renderAccounts(result.users);
+    accounts = result.users;
+    renderAccounts(accounts);
     if (showLoading) setStatus(`${result.users.length} 件のCognitoユーザーを読み込みました。`);
     return result.users;
   }
@@ -282,6 +387,47 @@ window.addEventListener("DOMContentLoaded", async () => {
     panel.append(title, note, value, document.createTextNode(" "), copyButton);
     passwordResult.appendChild(panel);
   }
+
+  accountStatusForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const account = accounts.find(item => item.username === statusUsername.value);
+    if (!account) {
+      statusMessage.textContent = "アカウントを選択してください。";
+      return;
+    }
+    const enabled = statusEnabled.value === "true";
+    if (enabled === account.enabled) {
+      statusMessage.textContent = "利用状態に変更はありません。";
+      return;
+    }
+    const message = enabled
+      ? `${account.displayName || account.username} の利用を有効にし、在籍状態を在籍に戻しますか？`
+      : `${account.displayName || account.username} の利用を無効にし、退職扱いにしますか？ アカウントと記録は削除されません。`;
+    if (!confirm(message)) return;
+    statusSave.disabled = true;
+    statusClose.disabled = true;
+    statusMessage.textContent = "";
+    try {
+      const result = await request(`/users/${encodeURIComponent(account.username)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ enabled })
+      });
+      accountStatusDialog.close();
+      try {
+        await reloadUsers(false);
+        setStatus(result.warning || "利用状態を更新しました。", Boolean(result.warning));
+      } catch (error) {
+        console.error("Cognitoユーザー一覧の更新に失敗しました:", error);
+        setStatus(`利用状態は更新されましたが、一覧を更新できませんでした: ${error.message}`, true);
+      }
+    } catch (error) {
+      console.error("利用状態の更新に失敗しました:", error);
+      statusMessage.textContent = error.message;
+    } finally {
+      statusSave.disabled = false;
+      statusClose.disabled = false;
+    }
+  });
 
   createForm.addEventListener("submit", async event => {
     event.preventDefault();

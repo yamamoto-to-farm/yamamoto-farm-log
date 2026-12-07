@@ -20,6 +20,8 @@ S3 = boto3.client("s3")
 USER_POOL_ID = os.environ.get("USER_POOL_ID", "")
 WORKERS_BUCKET = os.environ.get("WORKERS_BUCKET", "")
 WORKERS_KEY = os.environ.get("WORKERS_KEY", "data/workers.json")
+STAFF_METADATA_BUCKET = os.environ.get("STAFF_METADATA_BUCKET", "")
+STAFF_METADATA_KEY = "staff/metadata.json"
 LOCK_KEY = "data/.locks/user-management.json"
 LOCK_SECONDS = 60
 EXPECTED_ISSUER = os.environ.get("EXPECTED_ISSUER", "")
@@ -265,7 +267,54 @@ def mutate_workers(mutator):
     raise RequestError(409, "従業員プロフィールを更新できませんでした。")
 
 
-def update_profile(username, display_name, role, enabled):
+def read_staff_metadata():
+    if not STAFF_METADATA_BUCKET:
+        raise RequestError(503, "従業員の非公開データ保存先が未設定です。")
+    try:
+        result = S3.get_object(Bucket=STAFF_METADATA_BUCKET, Key=STAFF_METADATA_KEY)
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") in {"NoSuchKey", "404"}:
+            return {}, None
+        LOGGER.error("Staff metadata read failed: %s", error.response.get("Error", {}).get("Code"))
+        raise RequestError(503, "従業員の非公開データを読み込めません。") from error
+    try:
+        with result["Body"] as stream:
+            metadata = json.load(stream)
+    except (KeyError, TypeError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise RequestError(503, "従業員の非公開データの形式が不正です。") from error
+    if (not isinstance(metadata, dict) or any(
+        not isinstance(username, str) or not isinstance(item, dict)
+        or not isinstance(item.get("employeeNumber", ""), str)
+        or not isinstance(item.get("onLeave", False), bool)
+        for username, item in metadata.items()
+    )):
+        raise RequestError(503, "従業員の非公開データの形式が不正です。")
+    return metadata, result.get("ETag")
+
+
+def write_staff_metadata(metadata, etag):
+    options = {
+        "Bucket": STAFF_METADATA_BUCKET,
+        "Key": STAFF_METADATA_KEY,
+        "Body": json.dumps(metadata, ensure_ascii=False).encode("utf-8"),
+        "ContentType": "application/json",
+        "CacheControl": "no-store",
+    }
+    if etag:
+        options["IfMatch"] = etag
+    else:
+        options["IfNoneMatch"] = "*"
+    try:
+        S3.put_object(**options)
+    except ClientError as error:
+        code = error.response.get("Error", {}).get("Code", "")
+        LOGGER.error("Staff metadata write failed: %s", code)
+        if code in {"PreconditionFailed", "ConditionalRequestConflict", "409", "412"}:
+            raise RequestError(409, "従業員データが同時に更新されました。状態を確認して再試行してください。") from error
+        raise RequestError(503, "従業員データを保存できません。Cognitoの状態を確認して再試行してください。") from error
+
+
+def update_profile(username, display_name, role, enabled, on_leave=False):
     def mutate(workers):
         matches = [index for index, item in enumerate(workers) if item.get("name") == username]
         if len(matches) > 1:
@@ -276,6 +325,7 @@ def update_profile(username, display_name, role, enabled):
             profile["display"] = display_name
         profile["role"] = role or "unassigned"
         profile["active"] = bool(enabled)
+        profile["availableForWork"] = bool(enabled and not on_leave)
         if profile["role"] == "worker":
             profile["employmentStatus"] = "active" if enabled else "retired"
         else:
@@ -289,7 +339,7 @@ def update_profile(username, display_name, role, enabled):
     mutate_workers(mutate)
 
 
-def reconcile_workers(users, groups_by_username):
+def reconcile_workers(users, groups_by_username, metadata):
     user_by_name = {user.get("Username"): user for user in users}
 
     def mutate(workers):
@@ -303,12 +353,14 @@ def reconcile_workers(users, groups_by_username):
                 enabled = bool(user.get("Enabled"))
                 profile["role"] = role or "unassigned"
                 profile["active"] = enabled
+                profile["availableForWork"] = enabled and not metadata.get(username, {}).get("onLeave", False)
                 if profile["role"] == "worker":
                     profile["employmentStatus"] = "active" if enabled else "retired"
                 else:
                     profile.pop("employmentStatus", None)
             else:
                 profile["active"] = False
+                profile["availableForWork"] = False
                 if profile.get("role") == "worker":
                     profile["employmentStatus"] = "retired"
             updated.append(profile)
@@ -326,9 +378,10 @@ def account_list(claims):
             if username in groups_by_username:
                 groups_by_username[username].add(group)
 
+    metadata, _ = read_staff_metadata()
     profiles, _ = read_workers()
     profile_by_name = {profile.get("name"): profile for profile in profiles}
-    reconciled = reconcile_workers(users, groups_by_username)
+    reconciled = reconcile_workers(users, groups_by_username, metadata)
     if reconciled != profiles:
         LOGGER.info("directory-reconciled actor_sub=%s updated_profiles=%s",
                     claims.get("sub", ""), sum(1 for profile in reconciled if profile_by_name.get(profile.get("name")) != profile))
@@ -338,13 +391,17 @@ def account_list(claims):
         username = user.get("Username", "")
         profile = profile_by_name.get(username)
         groups = sorted(groups_by_username.get(username, set()))
+        enabled = bool(user.get("Enabled"))
+        staff = metadata.get(username, {})
         accounts.append({
             "username": username,
             "displayName": str(profile.get("display", "")).strip() if profile else "",
             "profileComplete": bool(profile and str(profile.get("display", "")).strip()),
             "role": role_for_groups(groups),
             "roleState": "assigned" if len(groups) == 1 else "unassigned" if not groups else "ambiguous",
-            "enabled": bool(user.get("Enabled")),
+            "enabled": enabled,
+            "employeeNumber": staff.get("employeeNumber", ""),
+            "employmentStatus": "retired" if not enabled else "on_leave" if staff.get("onLeave", False) else "active",
         })
     accounts.sort(key=lambda account: (account["displayName"] or account["username"]).casefold())
     return {"users": accounts}
@@ -390,6 +447,7 @@ def create_user(event, claims):
     username = validate_username(require_text(data, "username", 128))
     display_name = require_text(data, "displayName", 100)
     role = validate_role(data.get("role"))
+    metadata, metadata_etag = read_staff_metadata()
     password = temporary_password()
     created = False
     try:
@@ -404,6 +462,9 @@ def create_user(event, claims):
         COGNITO.admin_add_user_to_group(
             UserPoolId=USER_POOL_ID, Username=username, GroupName=role
         )
+        if username in metadata:
+            del metadata[username]
+            write_staff_metadata(metadata, metadata_etag)
         update_profile(username, display_name, role, True)
     except Exception:
         if created:
@@ -425,6 +486,8 @@ def create_user(event, claims):
             "role": role,
             "roleState": "assigned",
             "enabled": True,
+            "employeeNumber": "",
+            "employmentStatus": "active",
         },
         "temporaryPassword": password,
     }
@@ -465,7 +528,7 @@ def set_role_group(username, current_groups, next_role):
 def update_user(event, claims):
     username = validate_username(event.get("pathParameters", {}).get("username", ""))
     data = parse_body(event)
-    allowed_fields = {"displayName", "role", "enabled"}
+    allowed_fields = {"displayName", "role", "enabled", "employeeNumber", "employmentStatus"}
     if not data or set(data) - allowed_fields:
         raise RequestError(400, "変更内容が不正です。")
     display_name = (
@@ -476,6 +539,17 @@ def update_user(event, claims):
     next_role = validate_role(data["role"]) if "role" in data else None
     if "enabled" in data and not isinstance(data["enabled"], bool):
         raise RequestError(400, "enabled は真偽値で指定してください。")
+    employee_number = data.get("employeeNumber")
+    if "employeeNumber" in data:
+        if not isinstance(employee_number, str) or len(employee_number.strip()) > 64:
+            raise RequestError(400, "従業員番号は64文字以内で入力してください。")
+        employee_number = employee_number.strip()
+    employment_status = data.get("employmentStatus")
+    if "employmentStatus" in data and employment_status not in ("active", "on_leave"):
+        raise RequestError(400, "在籍状態は在籍中または休職中を選択してください。")
+
+    metadata, metadata_etag = read_staff_metadata()
+    current_staff = metadata.get(username, {})
 
     try:
         cognito_user = COGNITO.admin_get_user(UserPoolId=USER_POOL_ID, Username=username)
@@ -486,6 +560,13 @@ def update_user(event, claims):
 
     current_enabled = bool(cognito_user.get("Enabled"))
     next_enabled = data.get("enabled", current_enabled)
+    if not next_enabled and employment_status is not None:
+        raise RequestError(400, "無効なアカウントの在籍状態は変更できません。")
+    on_leave = current_staff.get("onLeave", False)
+    if next_enabled != current_enabled:
+        on_leave = False
+    if employment_status is not None:
+        on_leave = employment_status == "on_leave"
     current_groups = get_role_groups(username)
     current_role = role_for_groups(current_groups)
     if next_enabled and next_role is None and current_role is None:
@@ -511,7 +592,15 @@ def update_user(event, claims):
                 signout_failed = True
                 LOGGER.exception("Cognito global sign-out failed for target=%s", username)
 
-    update_profile(username, display_name, effective_role, next_enabled)
+    next_staff = dict(current_staff)
+    if employee_number is not None:
+        next_staff["employeeNumber"] = employee_number
+    if on_leave != current_staff.get("onLeave", False):
+        next_staff["onLeave"] = on_leave
+    if next_staff != current_staff:
+        metadata[username] = next_staff
+        write_staff_metadata(metadata, metadata_etag)
+    update_profile(username, display_name, effective_role, next_enabled, on_leave)
 
     LOGGER.info(
         "user-updated actor_sub=%s target=%s old_role=%s new_role=%s old_enabled=%s new_enabled=%s",
@@ -525,6 +614,8 @@ def update_user(event, claims):
             "role": effective_role,
             "roleState": "assigned" if effective_role else "unassigned",
             "enabled": next_enabled,
+            "employeeNumber": next_staff.get("employeeNumber", ""),
+            "employmentStatus": "retired" if not next_enabled else "on_leave" if on_leave else "active",
         }
     }
     if signout_failed:

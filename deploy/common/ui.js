@@ -486,6 +486,11 @@ accuracy: ±${accuracy}m
 // ===============================
 // 作業者チェックボックス
 // ===============================
+export function isSelectableWorker(worker) {
+  return worker?.availableForWork !== false &&
+    !(worker?.role === "worker" && (worker.active === false || worker.employmentStatus === "retired"));
+}
+
 export async function createWorkerCheckboxes(containerId) {
 
   const res = await fetch("/data/workers.json");
@@ -499,14 +504,11 @@ export async function createWorkerCheckboxes(containerId) {
 
   // 既存選択値（あれば維持）
   const retiredNames = new Set(workers
-    .filter(worker => worker?.role === "worker" &&
-      (worker.active === false || worker.employmentStatus === "retired"))
+    .filter(worker => !isSelectableWorker(worker))
     .map(worker => String(worker.display || "").trim())
     .filter(Boolean));
   const selected = readSelectedWorkers(box).filter(name => !retiredNames.has(name));
-  const selectableWorkers = workers.filter(worker =>
-    !(worker?.role === "worker" && (worker.active === false || worker.employmentStatus === "retired"))
-  );
+  const selectableWorkers = workers.filter(isSelectableWorker);
 
   // 既定選択: 未選択時はログイン中ユーザーを自動選択
   if (!selected.length) {

@@ -409,6 +409,11 @@ test("shift import produces grouped input candidates without modifying saved pla
   assert.equal(vm.runInContext("noonBreak", context), 60);
   assert.deepEqual(Array.from(vm.runInContext("selectableParts()", context), worker => worker.display), ["候補甲 太郎", "候補乙 次郎"]);
   assert.equal(vm.runInContext("record.data.plans.keep.names[0]", context), "家族A");
+  vm.runInContext("workerMaster[1].availableForWork=false;", context);
+  await context.loadShift();
+  assert.deepEqual(Array.from(vm.runInContext("shiftGroups[0].names", context)), ["候補甲 太郎"]);
+  assert.match(nodes["shift-state"].textContent, /1人/);
+  assert.equal(vm.runInContext("record.data.plans.keep.names[0]", context), "家族A");
 });
 test("single worker modal replaces the selection while existing multi-selection stays unchanged", () => {
   for (const single of [false, true]) {

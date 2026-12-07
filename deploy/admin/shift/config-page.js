@@ -118,6 +118,7 @@ function employmentBadge(loginName) {
   if (!loginName) return ['⚪ 未紐づけ', ""];
   const worker = workerByLogin(loginName);
   if (!worker) return ["⚠ アカウントが見つかりません", "warn"];
+  if (worker.active !== false && worker.availableForWork === false) return ["🟡 勤務対象外", "warn"];
   return worker.active === false || worker.employmentStatus === "retired"
     ? ["🔴 退職済み（このスタッフを削除してください）", "retired"]
     : ["🟢 在籍中", "active"];

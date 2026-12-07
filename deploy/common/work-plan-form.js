@@ -23,7 +23,7 @@ export async function loadPlanWorkers() {
 
 export async function loadFamilyWorkers() {
   const workers = await loadPlanWorkers();
-  return [...new Set(workers.filter(worker => ["admin", "family"].includes(worker.role))
+  return [...new Set(workers.filter(worker => ["admin", "family"].includes(worker.role) && worker.availableForWork !== false)
     .map(worker => String(worker.display || "").trim()).filter(Boolean))];
 }
 

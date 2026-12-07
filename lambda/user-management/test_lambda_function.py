@@ -86,8 +86,14 @@ class FakeS3:
         self.revision = 1
         self.lock = None
         self.lock_revision = 0
+        self.metadata = None
+        self.metadata_revision = 0
 
     def get_object(self, **kwargs):
+        if kwargs["Key"] == app.STAFF_METADATA_KEY:
+            if self.metadata is None:
+                raise app.ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
+            return {"Body": io.BytesIO(self.metadata), "ETag": f'"metadata-{self.metadata_revision}"'}
         if kwargs["Key"] == app.LOCK_KEY:
             return {"Body": io.BytesIO(self.lock), "ETag": f'"lock-{self.lock_revision}"'}
         return {
@@ -96,6 +102,13 @@ class FakeS3:
         }
 
     def put_object(self, **kwargs):
+        if kwargs["Key"] == app.STAFF_METADATA_KEY:
+            if (kwargs.get("IfNoneMatch") == "*" and self.metadata is not None
+                    or kwargs.get("IfMatch") and kwargs["IfMatch"] != f'"metadata-{self.metadata_revision}"'):
+                raise app.ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
+            self.metadata = kwargs["Body"]
+            self.metadata_revision += 1
+            return {"ETag": f'"metadata-{self.metadata_revision}"'}
         if kwargs["Key"] == app.LOCK_KEY:
             if (kwargs.get("IfNoneMatch") == "*" and self.lock is not None
                     or kwargs.get("IfMatch") and kwargs["IfMatch"] != f'"lock-{self.lock_revision}"'):
@@ -153,10 +166,13 @@ class UserManagementTests(unittest.TestCase):
         ])
         self.cognito_patch = patch.object(app, "COGNITO", self.cognito)
         self.s3_patch = patch.object(app, "S3", self.s3)
+        self.metadata_bucket_patch = patch.object(app, "STAFF_METADATA_BUCKET", "private-test")
         self.cognito_patch.start()
         self.s3_patch.start()
+        self.metadata_bucket_patch.start()
         self.addCleanup(self.cognito_patch.stop)
         self.addCleanup(self.s3_patch.stop)
+        self.addCleanup(self.metadata_bucket_patch.stop)
 
     def invoke(self, request):
         result = app.lambda_handler(request, None)
@@ -262,6 +278,67 @@ class UserManagementTests(unittest.TestCase):
             ("global-sign-out", {"UserPoolId": app.USER_POOL_ID, "Username": "worker-user"}),
             self.cognito.calls,
         )
+
+    def test_leave_and_employee_number_are_private_and_survive_reconciliation(self):
+        result = self.invoke(event(
+            "PATCH /users/{username}",
+            body={"employeeNumber": "Y001", "employmentStatus": "on_leave"},
+            username="worker-user",
+        ))
+        self.assertEqual(result["statusCode"], 200)
+        self.assertTrue(self.cognito.users["worker-user"]["Enabled"])
+        self.assertEqual(result["body"]["user"]["employmentStatus"], "on_leave")
+        self.assertNotIn("global-sign-out", [call[0] for call in self.cognito.calls])
+        profile = next(item for item in self.s3.workers if item["name"] == "worker-user")
+        self.assertFalse(profile["availableForWork"])
+        self.assertNotIn("employeeNumber", profile)
+        self.assertNotEqual(profile["employmentStatus"], "on_leave")
+        users = self.invoke(event("GET /users"))["body"]["users"]
+        account = next(item for item in users if item["username"] == "worker-user")
+        self.assertEqual((account["employeeNumber"], account["employmentStatus"]), ("Y001", "on_leave"))
+        self.assertFalse(next(item for item in self.s3.workers if item["name"] == "worker-user")["availableForWork"])
+
+    def test_enabling_after_retirement_restores_active_not_leave(self):
+        for body in ({"employmentStatus": "on_leave"}, {"enabled": False}, {"enabled": True}):
+            self.assertEqual(self.invoke(event("PATCH /users/{username}", body=body, username="worker-user"))["statusCode"], 200)
+        users = self.invoke(event("GET /users"))["body"]["users"]
+        account = next(item for item in users if item["username"] == "worker-user")
+        self.assertEqual(account["employmentStatus"], "active")
+        self.assertTrue(next(item for item in self.s3.workers if item["name"] == "worker-user")["availableForWork"])
+
+    def test_disabled_account_cannot_be_set_on_leave(self):
+        self.cognito.users["worker-user"]["Enabled"] = False
+        result = self.invoke(event("PATCH /users/{username}",
+                                   body={"employmentStatus": "on_leave"}, username="worker-user"))
+        self.assertEqual(result["statusCode"], 400)
+        self.assertIsNone(self.s3.metadata)
+
+    def test_leave_applies_to_admin_accounts_without_changing_cognito_access(self):
+        result = self.invoke(event("PATCH /users/{username}",
+                                   body={"employmentStatus": "on_leave", "employeeNumber": "Y000"},
+                                   username="admin-user"))
+        self.assertEqual(result["statusCode"], 200)
+        self.assertTrue(self.cognito.users["admin-user"]["Enabled"])
+        listed = self.invoke(event("GET /users"))
+        self.assertEqual(listed["statusCode"], 200)
+        account = next(item for item in listed["body"]["users"] if item["username"] == "admin-user")
+        self.assertEqual((account["employeeNumber"], account["employmentStatus"]), ("Y000", "on_leave"))
+        self.assertFalse(next(item for item in self.s3.workers if item["name"] == "admin-user")["availableForWork"])
+
+    def test_private_metadata_errors_do_not_become_empty_directory(self):
+        self.s3.metadata = b'{"worker-user":{"onLeave":"yes"}}'
+        self.assertEqual(self.invoke(event("GET /users"))["statusCode"], 503)
+        self.s3.metadata = None
+        error = app.ClientError({"Error": {"Code": "AccessDenied"}}, "GetObject")
+        original = self.s3.get_object
+
+        def deny_metadata(**kwargs):
+            if kwargs["Key"] == app.STAFF_METADATA_KEY:
+                raise error
+            return original(**kwargs)
+
+        with patch.object(self.s3, "get_object", side_effect=deny_metadata):
+            self.assertEqual(self.invoke(event("GET /users"))["statusCode"], 503)
 
     def test_signout_is_attempted_even_when_directory_write_fails(self):
         with patch.object(app, "update_profile", side_effect=app.RequestError(503, "failed")):
