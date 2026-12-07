@@ -3,6 +3,7 @@ import { showSaveResult } from "/common/save-modal.js?v=20261105-result-1";
 import { renderHeader } from "/common/header.js?v=1.1";
 import { config } from "/photos/config.js";
 import { clearSession, ensureToken, hasSession, login } from "/photos/auth.js?v=20261029-2";
+import { readStaffCard } from "./staff-fields.js?v=1";
 
 const element = (id) => document.getElementById(id);
 const WEEKDAYS = ["月", "火", "水", "木", "金", "土", "日"];
@@ -174,41 +175,10 @@ function renderStaff() {
 }
 
 function collectStaff() {
-  const staff = [];
-  for (const card of element("staff-list").querySelectorAll(".staff-card")) {
-    const field = (name) => card.querySelector(`[data-field="${name}"]`);
-    const name = field("name").value.trim();
-    if (!name) throw new Error("名前が空のスタッフがあります。");
-    const latest = {};
-    const latestText = field("latest").value.trim();
-    if (latestText) {
-      for (const part of latestText.split(/[、,]/)) {
-        const m = /^\s*([月火水木金土日])\s*[:：=]\s*(\d{1,2}:\d{2})\s*$/.exec(part);
-        if (!m) throw new Error(`${name}さんの「終了の上限」は「日:15:00, 月:15:00」の形式で入力してください。`);
-        latest[m[1]] = m[2];
-      }
-    }
-    const unavailable = field("unavailable").value.split(/[、,]/).map((s) => s.trim()).filter(Boolean)
-      .map((s) => {
-        const n = Number(s);
-        if (!Number.isInteger(n) || n < 1 || n > 31) throw new Error(`${name}さんの「入れない日」は1〜31の数値にしてください。`);
-        return n;
-      });
-    const match = field("match").value.split(/[、,]/).map((s) => s.trim()).filter(Boolean);
-    const targetRaw = field("target").value;
-    staff.push({
-      name,
-      match: match.length ? match : [name],
-      fixed_weekdays: [...card.querySelectorAll('[data-field="wd"]:checked')].map((box) => box.value),
-      target_days: targetRaw === "" ? null : Number(targetRaw),
-      protected: field("protected").checked,
-      hourly: Number(field("hourly").value),
-      latest_end: latest,
-      login: field("login").value || "",
-      unavailable_days_of_month: unavailable,
-    });
-  }
-  return staff;
+  return [...element("staff-list").querySelectorAll(".staff-card")].map(card => ({
+    ...readStaffCard(card),
+    login: card.querySelector('[data-field="login"]').value || "",
+  }));
 }
 
 // ───── 読み込み・保存 ─────
@@ -216,6 +186,9 @@ async function load() {
   status("読み込み中…");
   await loadWorkers();
   cfg = await api("/shift/config");
+  if (typeof cfg._revision !== "string" || !cfg._revision) {
+    throw new Error("設定のリビジョンがありません。シフトAPIの更新を確認してください。");
+  }
   renderGlobals();
   renderStaff();
   element("config-area").hidden = false;
@@ -248,6 +221,10 @@ function syncEmployment() {
 
 async function save() {
   if (element("save").disabled) return;
+  if (typeof cfg?._revision !== "string" || !cfg._revision) {
+    element("save-result").textContent = "⚠ 設定のリビジョンがありません。読み直してください。";
+    return;
+  }
   element("save").disabled = true;
   let saved = false;
   element("save-result").textContent = "";
@@ -257,14 +234,18 @@ async function save() {
     out.staff = collectStaff();
     if (!confirm("設定を保存しますか？（保存前の設定は自動でバックアップされます）")) return;
     const result = await api("/shift/config", { body: out });
-    cfg = out;
     saved = true;
+    if (typeof result.revision !== "string" || !result.revision) {
+      throw new Error("保存結果のリビジョンがありません。読み直して保存状態を確認してください。");
+    }
+    out._revision = result.revision;
+    cfg = out;
     element("save-result").textContent = `✅ 保存しました（スタッフ${result.staff}人）。`;
     await showSaveResult(`設定を保存しました（スタッフ${result.staff}人）。`);
     await offerRegenerate();
   } catch (error) {
     element("save-result").textContent = `⚠ ${error.message}`;
-    await showSaveResult(`${saved ? "設定は保存済みですが、再計算の開始を確認できません。" : "設定の保存を確認できません。入力は残しています。"}\n${error.message}`);
+    await showSaveResult(`${saved ? "設定は保存済みですが、後続処理を確認できません。" : "設定の保存を確認できません。入力は残しています。"}\n${error.message}`);
   } finally { element("save").disabled = false; }
 }
 

@@ -69,6 +69,7 @@ test("the retired button starts off and toggles visibility while preserving edit
     ensureToken: async () => "test",
     loadSortPreference: () => null,
     saveSortPreference: () => true,
+    initializeEmployeeDetails: () => () => {},
     renderHeader() {},
     fetch: async () => ({ ok: true, text: async () => '{"users":[]}' })
   });

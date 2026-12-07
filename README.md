@@ -257,6 +257,13 @@ photos と同じ Cognito ログインに加えて **cognito:groups の admin ま
   保存は検証つきの `POST /shift/config` で行い、保存前の設定を
   `shift/config-backups/` に自動退避します。認証情報キーが混入しても保存時に除去します。
   反映は次回の自動生成（毎月26日）から。今月分に反映するには生成 Lambda を手動実行します。
+- `/admin/access.html` の従業員ごとの「詳細設定」から、同じスタッフマスタの個別設定、
+  LINE登録・承認・解除、Cognito仮パスワード再発行ができます。未紐づけの場合は
+  既存の未紐づけスタッフを選択するか新規作成します。複数紐づけはシフト設定画面で解消してください。
+  LINE連携の対象は有効な従業員・家族です。休職の設定はシフトやLINEから自動除外しません。
+- シフト設定取得時の `_revision` を保存時に送信し、他画面などで更新済みなら HTTP 409
+  で上書きを拒否します。入力を控えてから読み直してください。API と両画面を合わせて公開し、
+  旧画面を開いたままの場合は更新してください。
 - テスト: `python -B -m unittest discover -s lambda\shift-api -p "test_*.py"` と
   `node --test tests\shift-plan.test.cjs`
 

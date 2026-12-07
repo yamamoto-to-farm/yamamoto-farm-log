@@ -49,6 +49,17 @@
     .account-mobile-sort { display: none; }
     .account-dialog-actions button { margin: 0; }
     #temporary-password-result code { overflow-wrap: anywhere; }
+    .admin-page .detail-dialog { width: min(700px, calc(100% - 32px)); }
+    .detail-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
+    .detail-tabs button { margin: 0; }
+    .detail-tabs button[aria-selected="true"] { background: #2f855a; border-color: #2f855a; color: white; }
+    .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 10px; }
+    .detail-grid label { display: grid; gap: 4px; }
+    .detail-grid input { box-sizing: border-box; width: 100%; }
+    .detail-weekdays { display: flex; flex-wrap: wrap; gap: 10px; }
+    .detail-status.error { color: #b42318; }
+    #detail-password-result code { overflow-wrap: anywhere; }
+    #detail-line-code { box-sizing: border-box; width: 100%; min-height: 100px; }
     @media (max-width: 900px) {
       .account-mobile-sort { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px; }
       .admin-page .account-table, .account-table tbody, .account-table tr, .account-table td { display: block; width: 100%; }
@@ -132,6 +143,70 @@
         </div>
       </form>
     </dialog>
+    <dialog id="employee-detail-dialog" class="account-dialog detail-dialog" aria-labelledby="detail-title">
+      <h2 id="detail-title">従業員の詳細設定</h2>
+      <p id="detail-account" class="info-line"></p>
+      <p class="info-line">従業員一覧の未保存の変更は反映されません。</p>
+      <div class="detail-tabs" role="tablist" aria-label="詳細設定">
+        <button type="button" class="secondary-btn" role="tab" id="detail-tab-shift" aria-controls="detail-shift" aria-selected="true">シフト設定</button>
+        <button type="button" class="secondary-btn" role="tab" id="detail-tab-line" aria-controls="detail-line" aria-selected="false" tabindex="-1">LINE連携</button>
+        <button type="button" class="secondary-btn" role="tab" id="detail-tab-password" aria-controls="detail-password" aria-selected="false" tabindex="-1">Cognito仮パスワード再発行</button>
+      </div>
+      <section id="detail-shift" role="tabpanel" aria-labelledby="detail-tab-shift">
+        <p class="info-line">シフト設定画面と同じ非公開データを編集します。保存内容は次回の自動生成から反映されます。</p>
+        <p id="detail-shift-status" class="detail-status" role="status" aria-live="polite"></p>
+        <div id="detail-shift-link" hidden>
+          <label for="detail-shift-choice">紐づけるスタッフ</label>
+          <select id="detail-shift-choice" class="form-input"></select>
+        </div>
+        <form id="detail-shift-form" hidden>
+          <div class="detail-grid">
+            <label>名前<input class="form-input" data-field="name" required></label>
+            <label>時給（円）<input class="form-input" data-field="hourly" type="number" min="1" required></label>
+            <label>目安日数<input class="form-input" data-field="target" type="number" min="0" step="1"></label>
+          </div>
+          <p><label><input data-field="protected" type="checkbox"> 優先（希望どおりを優先）</label></p>
+          <fieldset><legend>決まった曜日</legend><div class="detail-weekdays">
+            <label><input data-field="wd" type="checkbox" value="月">月</label>
+            <label><input data-field="wd" type="checkbox" value="火">火</label>
+            <label><input data-field="wd" type="checkbox" value="水">水</label>
+            <label><input data-field="wd" type="checkbox" value="木">木</label>
+            <label><input data-field="wd" type="checkbox" value="金">金</label>
+            <label><input data-field="wd" type="checkbox" value="土">土</label>
+            <label><input data-field="wd" type="checkbox" value="日">日</label>
+          </div></fieldset>
+          <div class="detail-grid">
+            <label>一致キーワード（カンマ区切り）<input class="form-input" data-field="match"></label>
+            <label>終了の上限（例: 日:15:00, 月:15:00）<input class="form-input" data-field="latest"></label>
+            <label>入れない日（毎月・カンマ区切り）<input class="form-input" data-field="unavailable"></label>
+          </div>
+          <button type="submit" class="primary-btn">シフト設定を保存</button>
+        </form>
+        <button id="detail-shift-reload" type="button" class="secondary-btn">シフト設定を読み直す</button>
+      </section>
+      <section id="detail-line" role="tabpanel" aria-labelledby="detail-tab-line" hidden>
+        <p id="detail-line-status" class="detail-status" role="status" aria-live="polite"></p>
+        <p id="detail-line-state"></p>
+        <div id="detail-line-actions">
+          <button id="detail-line-issue" type="button" class="primary-btn" hidden>登録コードを発行</button>
+          <button id="detail-line-approve" type="button" class="primary-btn" hidden>本人を確認して承認</button>
+          <button id="detail-line-unlink" type="button" class="secondary-btn" hidden>解除・取消</button>
+          <button id="detail-line-reload" type="button" class="secondary-btn">LINEの状態を再取得</button>
+        </div>
+        <div id="detail-line-code-area" hidden>
+          <label for="detail-line-code">専用の登録メッセージ（15分有効・全文を本人のLINEから送信）</label>
+          <textarea id="detail-line-code" readonly></textarea>
+          <button id="detail-line-copy" type="button" class="secondary-btn">コピー</button>
+        </div>
+      </section>
+      <section id="detail-password" role="tabpanel" aria-labelledby="detail-tab-password" hidden>
+        <p class="info-line">再発行すると既存セッションは失効します。仮パスワードは一度だけ表示されます。</p>
+        <p id="detail-password-status" class="detail-status" role="status" aria-live="polite"></p>
+        <button id="detail-password-reset" type="button" class="primary-btn">仮パスワードを再発行</button>
+        <div id="detail-password-result" aria-live="polite"></div>
+      </section>
+      <div class="account-dialog-actions"><button id="detail-close" type="button" class="secondary-btn">閉じる</button></div>
+    </dialog>
     <section class="card" aria-labelledby="user-list-title">
       <div class="account-list-header">
         <h2 id="user-list-title">Cognitoアカウント</h2>
@@ -150,7 +225,7 @@
     </section>
   </main>
   <div id="modal-container"></div>
-  <script type="module" src="/admin/access.js?v=20261207-employment-5"></script>
+  <script type="module" src="/admin/access.js?v=20261207-detail-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

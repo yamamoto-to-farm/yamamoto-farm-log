@@ -3,6 +3,7 @@ import { ensureToken } from "/photos/auth.js?v=20261207-cognito-groups";
 import { renderHeader } from "/common/header.js?v=1.1";
 import { loadSortPreference, saveSortPreference } from "/common/sort-preference.js?v=1";
 import { USERS_API_BASE_URL } from "./users-api-config.js";
+import { initializeEmployeeDetails } from "./employee-details.js?v=1";
 
 const ROLE_LABELS = {
   admin: "管理者",
@@ -126,6 +127,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!response.ok) throw new Error(data.error || `ユーザー管理APIに失敗しました（HTTP ${response.status}）。`);
     return data;
   }
+
+  const openEmployeeDetails = initializeEmployeeDetails({ request, renderTemporaryPassword });
 
   function createCell(row, value, label) {
     const cell = document.createElement("td");
@@ -338,32 +341,12 @@ window.addEventListener("DOMContentLoaded", async () => {
           saveButton.disabled = false;
         }
       });
-      actions.appendChild(saveButton);
-      const resetButton = document.createElement("button");
-      resetButton.type = "button";
-      resetButton.className = "secondary-btn";
-      resetButton.textContent = "仮パスワード再発行";
-      resetButton.addEventListener("click", async () => {
-        if (!confirm(`${account.username} のパスワードを再設定し、既存セッションを失効しますか？`)) return;
-        resetButton.disabled = true;
-        try {
-          const result = await request(`/users/${encodeURIComponent(account.username)}/temporary-password`, {
-            method: "POST"
-          });
-          if (typeof result.temporaryPassword !== "string" || !result.temporaryPassword) {
-            throw new Error("仮パスワードを受け取れませんでした。もう一度再発行してください。");
-          }
-          renderTemporaryPassword(account.username, result.temporaryPassword);
-          passwordResult.scrollIntoView({ behavior: "smooth", block: "center" });
-          setStatus(result.warning || "仮パスワードを再発行しました。本人に渡してください。", Boolean(result.warning));
-        } catch (error) {
-          console.error("仮パスワードの再発行に失敗しました:", error);
-          setStatus(`${error.message} 状態を確認し、必要ならもう一度再発行してください。`, true);
-        } finally {
-          resetButton.disabled = false;
-        }
-      });
-      actions.appendChild(resetButton);
+      const detailButton = document.createElement("button");
+      detailButton.type = "button";
+      detailButton.className = "secondary-btn";
+      detailButton.textContent = "詳細設定";
+      detailButton.addEventListener("click", () => openEmployeeDetails(account));
+      actions.append(detailButton, saveButton);
       actionCell.appendChild(actions);
       row.appendChild(actionCell);
       tbody.appendChild(row);
@@ -384,8 +367,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     return result.users;
   }
 
-  function renderTemporaryPassword(username, password) {
-    passwordResult.replaceChildren();
+  function renderTemporaryPassword(username, password, target = passwordResult, report = setStatus) {
+    target.replaceChildren();
     const panel = document.createElement("div");
     panel.className = "sub-card";
     const title = document.createElement("h3");
@@ -401,14 +384,14 @@ window.addEventListener("DOMContentLoaded", async () => {
     copyButton.addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(password);
-        setStatus("仮パスワードをクリップボードにコピーしました。");
+        report("仮パスワードをクリップボードにコピーしました。");
       } catch (error) {
         console.error("仮パスワードのコピーに失敗しました:", error);
-        setStatus("コピーできませんでした。表示中のパスワードを手動で控えてください。", true);
+        report("コピーできませんでした。表示中のパスワードを手動で控えてください。", true);
       }
     });
     panel.append(title, note, value, document.createTextNode(" "), copyButton);
-    passwordResult.appendChild(panel);
+    target.appendChild(panel);
   }
 
   accountStatusForm.addEventListener("submit", async event => {

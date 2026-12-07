@@ -35,7 +35,7 @@ def s3_body(raw):
     stream = io.BytesIO(raw.encode("utf-8"))
     stream.__enter__ = lambda *a: stream
     stream.__exit__ = lambda *a: None
-    return {"Body": stream}
+    return {"Body": stream, "ETag": '"old-revision"'}
 
 
 class ShiftApiTests(unittest.TestCase):
@@ -157,6 +157,7 @@ VALID_CONFIG = {
 class ShiftConfigTests(unittest.TestCase):
     def setUp(self):
         fake_s3.reset_mock(return_value=True, side_effect=True)
+        fake_s3.put_object.return_value = {"ETag": '"new-revision"'}
         self.env = patch.dict(os.environ, {"SHIFT_BUCKET": "private-shift-test", "SHIFT_PREFIX": "shift/"})
         self.env.start()
         self.addCleanup(self.env.stop)
@@ -179,17 +180,44 @@ class ShiftConfigTests(unittest.TestCase):
                  "requestContext": {"authorizer": {"jwt": {"claims": self.claims}}}}
         result = api.lambda_handler(event, None)
         self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(json.loads(result["body"])["_revision"], '"old-revision"')
         fake_s3.get_object.assert_called_once_with(Bucket="private-shift-test", Key="shift/config.json")
 
     def test_post_valid_config_backs_up_and_saves(self):
         fake_s3.get_object.return_value = s3_body('{"old": true}')
-        status, body = self.post(VALID_CONFIG)
+        status, body = self.post({**VALID_CONFIG, "_revision": '"old-revision"'})
         self.assertEqual(status, 200)
         self.assertTrue(body["saved"])
+        self.assertEqual(body["revision"], '"new-revision"')
         keys = [call.kwargs["Key"] for call in fake_s3.put_object.call_args_list]
         self.assertEqual(len(keys), 2)
         self.assertTrue(keys[0].startswith("shift/config-backups/config-"))
         self.assertEqual(keys[1], "shift/config.json")
+        self.assertEqual(fake_s3.put_object.call_args_list[-1].kwargs["IfMatch"], '"old-revision"')
+        saved = json.loads(fake_s3.put_object.call_args_list[-1].kwargs["Body"])
+        self.assertNotIn("_revision", saved)
+
+    def test_stale_or_missing_revision_rejected_without_overwrite(self):
+        for revision in ('"stale"', None):
+            with self.subTest(revision=revision):
+                fake_s3.get_object.return_value = s3_body('{"old": true}')
+                status, _ = self.post({**VALID_CONFIG, "_revision": revision})
+                self.assertEqual(status, 409)
+                fake_s3.put_object.assert_not_called()
+
+    def test_concurrent_update_during_save_is_rejected(self):
+        fake_s3.get_object.return_value = s3_body('{"old": true}')
+        fake_s3.put_object.side_effect = [{"ETag": '"backup"'}, FakeClientError("PreconditionFailed")]
+        status, body = self.post({**VALID_CONFIG, "_revision": '"old-revision"'})
+        self.assertEqual(status, 409)
+        self.assertIn("読み直", body["message"])
+        self.assertEqual(fake_s3.put_object.call_args_list[-1].kwargs["IfMatch"], '"old-revision"')
+
+    def test_create_requires_object_to_remain_absent(self):
+        fake_s3.get_object.side_effect = FakeClientError("NoSuchKey")
+        status, _ = self.post(VALID_CONFIG)
+        self.assertEqual(status, 200)
+        self.assertEqual(fake_s3.put_object.call_args.kwargs["IfNoneMatch"], "*")
 
     def test_post_strips_credentials(self):
         fake_s3.get_object.side_effect = FakeClientError("NoSuchKey")

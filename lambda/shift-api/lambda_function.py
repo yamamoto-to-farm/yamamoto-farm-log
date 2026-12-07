@@ -763,7 +763,11 @@ def lambda_handler(event, context):
                     raise RequestError(404, "config.json がまだありません。") from error
                 raise
             with result["Body"] as stream:
-                return raw_json_response(stream.read().decode("utf-8"))
+                cfg = json.load(stream)
+            if not isinstance(cfg, dict):
+                raise RuntimeError("config.json must be an object")
+            cfg["_revision"] = result["ETag"]
+            return response(200, cfg)
 
         if route == "POST /shift/config":
             raw = event.get("body") or ""
@@ -775,23 +779,39 @@ def lambda_handler(event, context):
                 cfg = json.loads(raw)
             except (ValueError, TypeError) as error:
                 raise RequestError(400, "JSONが不正です。") from error
+            if not isinstance(cfg, dict):
+                raise RequestError(400, "JSONオブジェクトを指定してください。")
+            revision = cfg.pop("_revision", None)
+            if revision is not None and (not isinstance(revision, str) or not revision):
+                raise RequestError(400, "設定のリビジョンが不正です。")
             cfg = validate_config(cfg)
             # 保存前に現行の設定を退避する
             key = prefix + "config.json"
             try:
                 current = S3.get_object(Bucket=bucket, Key=key)
                 with current["Body"] as stream:
-                    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+                    if not revision or current["ETag"] != revision:
+                        raise RequestError(409, "設定が更新されています。入力内容を控えてから読み直してください。")
+                    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
                     S3.put_object(Bucket=bucket, Key=f"{prefix}config-backups/config-{stamp}.json",
                                   Body=stream.read(), ContentType="application/json; charset=utf-8")
             except ClientError as error:
                 if error.response["Error"]["Code"] not in ("NoSuchKey", "404"):
                     raise
+                if revision:
+                    raise RequestError(409, "設定が削除されています。読み直してください。") from error
             body = json.dumps(cfg, ensure_ascii=False, indent=2) + "\n"
-            S3.put_object(Bucket=bucket, Key=key, Body=body.encode("utf-8"),
-                          ContentType="application/json; charset=utf-8")
+            condition = {"IfMatch": revision} if revision else {"IfNoneMatch": "*"}
+            try:
+                saved = S3.put_object(Bucket=bucket, Key=key, Body=body.encode("utf-8"),
+                                      ContentType="application/json; charset=utf-8", **condition)
+            except ClientError as error:
+                if error.response["Error"]["Code"] in ("PreconditionFailed", "ConditionalRequestConflict", "409", "412"):
+                    raise RequestError(409, "保存中に設定が更新されました。入力内容を控えてから読み直してください。") from error
+                raise
             LOGGER.info("config.json updated by %s", claims.get("username") or claims.get("sub"))
             return response(200, {"saved": True, "staff": len(cfg["staff"]),
+                                  "revision": saved["ETag"],
                                   "note": "次回の自動生成（毎月26日）から反映されます。"})
 
         if route == "POST /shift/regenerate":
