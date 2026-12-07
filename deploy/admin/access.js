@@ -1,7 +1,13 @@
-import { verifyLocalAuth, bumpAuthVersion } from "/common/ui.js";
+import { verifyLocalAuth } from "/common/ui.js";
+import { ensureToken } from "/photos/auth.js?v=20261207-cognito-groups";
 import { renderHeader } from "/common/header.js?v=1.1";
-import { saveJSON } from "/common/json.js?v=1";
-import { showSaveModal, completeSaveModal } from "/common/save-modal.js?v=1";
+import { USERS_API_BASE_URL } from "./users-api-config.js";
+
+const ROLE_LABELS = {
+  admin: "管理者",
+  family: "家族",
+  worker: "従業員"
+};
 
 window.addEventListener("DOMContentLoaded", async () => {
   const authenticated = await verifyLocalAuth();
@@ -15,132 +21,294 @@ window.addEventListener("DOMContentLoaded", async () => {
   renderHeader({ adminPage: true });
   document.getElementById("page-area").style.display = "block";
 
-  const response = await fetch(`/data/workers.json?v=${Date.now()}`);
-  if (!response.ok) {
-    alert("従業員データを読み込めませんでした");
-    return;
-  }
-  let accounts = await response.json();
-  accounts = Array.isArray(accounts) ? accounts.map(account => ({ ...account })) : [];
-
   const list = document.getElementById("employee-list");
-  const employeeIndices = () => accounts
-    .map((account, index) => account?.role === "worker" ? index : -1)
-    .filter(index => index >= 0)
-    .sort((leftIndex, rightIndex) => {
-      const left = accounts[leftIndex];
-      const right = accounts[rightIndex];
-      const leftRetired = left.employmentStatus === "retired";
-      const rightRetired = right.employmentStatus === "retired";
+  const status = document.getElementById("users-status");
+  const createForm = document.getElementById("create-user-form");
+  const createButton = document.getElementById("create-user-btn");
+  const passwordResult = document.getElementById("temporary-password-result");
 
-      if (leftRetired !== rightRetired) return leftRetired ? 1 : -1;
+  function setStatus(message, isError = false) {
+    status.textContent = message;
+    status.style.color = isError ? "#b42318" : "";
+  }
 
-      const displayOrder = String(left.display || "").localeCompare(
-        String(right.display || ""),
-        "ja",
-        { sensitivity: "base" }
-      );
-      if (displayOrder !== 0) return displayOrder;
+  async function request(path, options = {}) {
+    const baseUrl = String(USERS_API_BASE_URL || "").replace(/\/+$/, "");
+    if (!baseUrl) {
+      throw new Error("ユーザー管理APIが未設定です。SAMスタックをデプロイし、users-api-config.jsを設定してください。");
+    }
+    const token = await ensureToken();
+    if (!token) throw new Error("ログインが切れています。再ログインしてください。");
 
-      return String(left.name || "").localeCompare(
-        String(right.name || ""),
-        "ja",
-        { sensitivity: "base" }
-      );
+    const response = await fetch(`${baseUrl}${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        ...(options.body ? { "Content-Type": "application/json" } : {}),
+        ...options.headers
+      },
+      cache: "no-store"
     });
+    const text = await response.text();
+    let data;
+    try {
+      data = text ? JSON.parse(text) : {};
+    } catch {
+      throw new Error(`ユーザー管理APIの応答が不正です（HTTP ${response.status}）。`);
+    }
+    if (!response.ok) throw new Error(data.error || `ユーザー管理APIに失敗しました（HTTP ${response.status}）。`);
+    return data;
+  }
 
-  function render() {
-    const indices = employeeIndices();
-    if (!indices.length) {
-      list.innerHTML = "";
+  function createCell(row, value) {
+    const cell = document.createElement("td");
+    cell.textContent = value;
+    row.appendChild(cell);
+    return cell;
+  }
+
+  function makeRoleSelect(account) {
+    const select = document.createElement("select");
+    select.className = "form-input";
+    const options = [["", account.roleState === "ambiguous" ? "権限重複（選択してください）" : "権限未設定"], ...Object.entries(ROLE_LABELS)];
+    for (const [value, label] of options) {
+      const option = document.createElement("option");
+      option.value = value;
+      option.textContent = label;
+      select.appendChild(option);
+    }
+    select.value = account.role || "";
+    return select;
+  }
+
+  function renderAccounts(accounts) {
+    list.replaceChildren();
+    if (!accounts.length) {
       const empty = document.createElement("p");
       empty.className = "info-line";
-      empty.textContent = "従業員はまだ登録されていません。";
+      empty.textContent = "Cognitoユーザーはまだ登録されていません。";
       list.appendChild(empty);
       return;
     }
 
-    list.innerHTML = `
-      <table class="employee-table">
-        <thead>
-          <tr>
-            <th scope="col">表示名</th>
-            <th scope="col">識別名</th>
-            <th scope="col">在籍状況</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    `;
-    const tbody = list.querySelector("tbody");
+    const table = document.createElement("table");
+    table.className = "employee-table";
+    const thead = document.createElement("thead");
+    const heading = document.createElement("tr");
+    for (const label of ["表示名", "Cognitoユーザー名", "権限（Cognitoグループ）", "利用状態", "操作"]) {
+      const th = document.createElement("th");
+      th.scope = "col";
+      th.textContent = label;
+      heading.appendChild(th);
+    }
+    thead.appendChild(heading);
+    table.appendChild(thead);
 
-    indices.forEach(index => {
-      const employee = accounts[index];
+    const tbody = document.createElement("tbody");
+    for (const account of accounts) {
       const row = document.createElement("tr");
       row.className = "employee-row";
-      row.dataset.index = String(index);
 
       const displayCell = document.createElement("td");
-      displayCell.style.textAlign = "left";
-      displayCell.textContent = String(employee.display || "（未設定）");
+      const displayInput = document.createElement("input");
+      displayInput.className = "form-input employee-display";
+      displayInput.maxLength = 100;
+      displayInput.value = account.displayName || "";
+      displayInput.placeholder = account.profileComplete ? "" : "プロフィール未登録";
+      displayCell.appendChild(displayInput);
+      row.appendChild(displayCell);
 
-      const nameCell = document.createElement("td");
-      nameCell.style.textAlign = "left";
-      nameCell.textContent = String(employee.name || "（未設定）");
+      createCell(row, account.username);
 
-      const statusCell = document.createElement("td");
-      statusCell.style.textAlign = "center";
-      const statusSelect = document.createElement("select");
-      statusSelect.className = "form-input employee-status";
-      statusSelect.innerHTML = '<option value="active">在籍中</option><option value="retired">退職済み</option>';
-      statusSelect.value = employee.employmentStatus === "retired" ? "retired" : "active";
-      statusCell.appendChild(statusSelect);
+      const roleCell = document.createElement("td");
+      const roleSelect = makeRoleSelect(account);
+      roleCell.appendChild(roleSelect);
+      if (account.roleState === "ambiguous") {
+        const note = document.createElement("small");
+        note.textContent = "複数のアプリ権限グループに所属しています";
+        roleCell.appendChild(note);
+      }
+      row.appendChild(roleCell);
 
-      row.append(displayCell, nameCell, statusCell);
+      const enabledCell = document.createElement("td");
+      const enabledLabel = document.createElement("label");
+      const enabledInput = document.createElement("input");
+      enabledInput.type = "checkbox";
+      enabledInput.checked = account.enabled;
+      enabledLabel.append(enabledInput, document.createTextNode(account.enabled ? " 有効" : " 停止中"));
+      enabledInput.addEventListener("change", () => {
+        enabledLabel.lastChild.textContent = enabledInput.checked ? " 有効" : " 停止中";
+      });
+      enabledCell.appendChild(enabledLabel);
+      row.appendChild(enabledCell);
+
+      const actionCell = document.createElement("td");
+      const saveButton = document.createElement("button");
+      saveButton.type = "button";
+      saveButton.className = "secondary-btn";
+      saveButton.textContent = "保存";
+      saveButton.addEventListener("click", async () => {
+        const displayName = displayInput.value.trim();
+        const role = roleSelect.value;
+        const enabled = enabledInput.checked;
+        if (!account.profileComplete && !displayName) {
+          setStatus(`「${account.username}」の表示名を入力してください。`, true);
+          return;
+        }
+        if (enabled && !role) {
+          setStatus(`「${account.username}」を有効にする前にCognitoの権限を設定してください。`, true);
+          return;
+        }
+
+        const changes = {};
+        if (displayName !== account.displayName) changes.displayName = displayName;
+        if (role && role !== account.role) changes.role = role;
+        if (enabled !== account.enabled) changes.enabled = enabled;
+        if (!Object.keys(changes).length) {
+          setStatus("変更はありません。");
+          return;
+        }
+        const roleChanged = Boolean(changes.role);
+        const disabling = changes.enabled === false;
+        const message = disabling
+          ? "このCognitoアカウントを無効化し、作業記録の表示名は保持します。続けますか？"
+          : roleChanged
+            ? "Cognitoグループを変更し、既存セッションを失効します。続けますか？"
+            : "プロフィールを更新します。続けますか？";
+        if (!confirm(message)) return;
+
+        saveButton.disabled = true;
+        try {
+          const result = await request(`/users/${encodeURIComponent(account.username)}`, {
+            method: "PATCH",
+            body: JSON.stringify(changes)
+          });
+          await reloadUsers(false);
+          setStatus(result.warning || "Cognitoアカウントを更新しました。");
+        } catch (error) {
+          console.error("Cognitoアカウントの更新に失敗しました:", error);
+          setStatus(error.message, true);
+        } finally {
+          saveButton.disabled = false;
+        }
+      });
+      actionCell.appendChild(saveButton);
+      const resetButton = document.createElement("button");
+      resetButton.type = "button";
+      resetButton.className = "secondary-btn";
+      resetButton.textContent = "仮パスワード再発行";
+      resetButton.addEventListener("click", async () => {
+        if (!confirm(`${account.username} のパスワードを再設定し、既存セッションを失効しますか？`)) return;
+        resetButton.disabled = true;
+        try {
+          const result = await request(`/users/${encodeURIComponent(account.username)}/temporary-password`, {
+            method: "POST"
+          });
+          if (typeof result.temporaryPassword !== "string" || !result.temporaryPassword) {
+            throw new Error("仮パスワードを受け取れませんでした。もう一度再発行してください。");
+          }
+          renderTemporaryPassword(account.username, result.temporaryPassword);
+          setStatus(result.warning || "仮パスワードを再発行しました。本人に渡してください。", Boolean(result.warning));
+        } catch (error) {
+          console.error("仮パスワードの再発行に失敗しました:", error);
+          setStatus(`${error.message} 状態を確認し、必要ならもう一度再発行してください。`, true);
+        } finally {
+          resetButton.disabled = false;
+        }
+      });
+      actionCell.appendChild(resetButton);
+      row.appendChild(actionCell);
       tbody.appendChild(row);
-    });
+    }
+    table.appendChild(tbody);
+    list.appendChild(table);
   }
 
-  document.getElementById("save-employees-btn").addEventListener("click", async () => {
-    const nextAccounts = accounts.map(account => ({ ...account }));
-    const usedNames = new Set(nextAccounts
-      .filter(account => account?.role !== "worker")
-      .map(account => String(account?.name || "").trim())
-      .filter(Boolean));
-    let retiring = false;
+  async function reloadUsers(showLoading = true) {
+    if (showLoading) setStatus("Cognitoユーザーを読み込んでいます…");
+    const result = await request("/users");
+    if (!Array.isArray(result.users)) throw new Error("Cognitoユーザー一覧の形式が不正です。");
+    renderAccounts(result.users);
+    if (showLoading) setStatus(`${result.users.length} 件のCognitoユーザーを読み込みました。`);
+    return result.users;
+  }
 
-    for (const row of list.querySelectorAll(".employee-row")) {
-      const index = Number(row.dataset.index);
-      const employmentStatus = row.querySelector(".employee-status").value;
-      const previous = nextAccounts[index];
-      const name = String(previous.name || "").trim();
-      if (usedNames.has(name)) {
-        alert(`識別名「${name}」が重複しています。`);
-        return;
+  function renderTemporaryPassword(username, password) {
+    passwordResult.replaceChildren();
+    const panel = document.createElement("div");
+    panel.className = "sub-card";
+    const title = document.createElement("h3");
+    title.textContent = "仮パスワード（今回のみ表示）";
+    const note = document.createElement("p");
+    note.textContent = `${username} さんに別経路で渡してください。再表示はできません。`;
+    const value = document.createElement("code");
+    value.textContent = password;
+    const copyButton = document.createElement("button");
+    copyButton.type = "button";
+    copyButton.className = "secondary-btn";
+    copyButton.textContent = "コピー";
+    copyButton.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(password);
+        setStatus("仮パスワードをクリップボードにコピーしました。");
+      } catch (error) {
+        console.error("仮パスワードのコピーに失敗しました:", error);
+        setStatus("コピーできませんでした。表示中のパスワードを手動で控えてください。", true);
       }
-      usedNames.add(name);
-      if (employmentStatus === "retired" && previous.employmentStatus !== "retired") retiring = true;
-      nextAccounts[index] = {
-        ...previous,
-        role: "worker",
-        employmentStatus
-      };
+    });
+    panel.append(title, note, value, document.createTextNode(" "), copyButton);
+    passwordResult.appendChild(panel);
+  }
+
+  createForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const username = document.getElementById("new-username").value.trim();
+    const displayName = document.getElementById("new-display-name").value.trim();
+    const role = document.getElementById("new-role").value;
+    if (!/^[A-Za-z0-9_.-]{1,128}$/.test(username)) {
+      setStatus("識別名は半角英数字・._- で入力してください。", true);
+      return;
     }
+    if (!displayName || displayName.length > 100 || !role) {
+      setStatus("表示名と権限を入力してください。", true);
+      return;
+    }
+    if (!confirm(`${displayName}（${username}）をCognitoに作成し、${ROLE_LABELS[role]}権限を設定しますか？`)) return;
 
-    if (retiring && !confirm("退職済みにするとログインできなくなります。続けますか？")) return;
-
-    showSaveModal("保存しています…");
+    createButton.disabled = true;
     try {
-      await saveJSON("data/workers.json", nextAccounts);
-      await bumpAuthVersion("employee roster updated");
-      accounts = nextAccounts;
-      completeSaveModal("保存が完了しました");
-      render();
+      const result = await request("/users", {
+        method: "POST",
+        body: JSON.stringify({ username, displayName, role })
+      });
+      if (typeof result.temporaryPassword !== "string" || !result.temporaryPassword) {
+        throw new Error("ユーザーは作成されましたが、仮パスワードを受け取れませんでした。管理者がCognitoで再設定してください。");
+      }
+      renderTemporaryPassword(username, result.temporaryPassword);
+      createForm.reset();
+      await reloadUsers(false);
+      setStatus("Cognitoユーザーを作成しました。仮パスワードを本人に渡してください。");
     } catch (error) {
-      console.error("従業員データの保存に失敗しました:", error);
-      completeSaveModal("保存に失敗しました");
+      console.error("Cognitoユーザーの作成に失敗しました:", error);
+      setStatus(error.message, true);
+    } finally {
+      createButton.disabled = false;
     }
   });
 
-  render();
+  document.getElementById("reload-users-btn").addEventListener("click", async () => {
+    try {
+      await reloadUsers();
+    } catch (error) {
+      console.error("Cognitoユーザー一覧の読込に失敗しました:", error);
+      setStatus(error.message, true);
+    }
+  });
+
+  try {
+    await reloadUsers();
+  } catch (error) {
+    console.error("Cognitoユーザー一覧の読込に失敗しました:", error);
+    setStatus(error.message, true);
+  }
 });

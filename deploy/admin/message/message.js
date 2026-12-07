@@ -7,8 +7,8 @@ import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=202
 import { loadPlanWorkers } from "/common/work-plan-form.js?v=20261104-modal-1";
 import { communicationIssues, messageGroups, buildGroupMessage, checkMessageGroup, groupCommunicationState, recordGroupCopy } from "./message-plan.js?v=20261201-task-memo-1";
 import { initLineMessaging, decorateLineCards, refreshLineState, renderTemplateRecipients, loadTemplateHistory } from "./line.js?v=20261120-plan-card-copy-1";
+import { saveApiRequest } from "/common/save/api.js";
 
-const PRESIGN_URL = "https://7bx9hgk4d1.execute-api.ap-northeast-1.amazonaws.com/prod/presign";
 const MASTERS_KEY = "data/message/masters.json";
 const WEEKDAYS = "日月火水木金土";
 const DEFAULT_TEMPLATES = [
@@ -222,7 +222,9 @@ async function loadSavedPlans(autoSelectDate = false) {
   try {
     const [result, workers] = await Promise.all([fetchWorkPlanRecord(date), loadPlanWorkers()]);
     if (current !== sequence) return;
-    familyRecipientNames = new Set(workers.filter(worker => worker.role === "family").map(worker => worker.display));
+    familyRecipientNames = new Set(workers
+      .filter(worker => worker.role === "family" && worker.active !== false)
+      .map(worker => worker.display));
     if (!result.data.plans || !Array.isArray(result.data.communications)) throw new Error("予定APIの更新が必要です。");
     if (autoSelectDate === true && date === formatLocalYmd(new Date())) {
       const groups = messageGroups(result.data.plans, familyRecipientNames);
@@ -303,10 +305,7 @@ async function loadMasters() {
   }
 }
 async function saveMasters() {
-  const presign = await fetch(PRESIGN_URL, {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ key: MASTERS_KEY, contentType: "application/json" }),
-  });
+  const presign = await saveApiRequest("/presign", { key: MASTERS_KEY, contentType: "application/json" });
   if (!presign.ok) throw new Error(`保存URLを取得できません（${presign.status}）。`);
   const { url } = await presign.json();
   const put = await fetch(url, { method: "PUT",

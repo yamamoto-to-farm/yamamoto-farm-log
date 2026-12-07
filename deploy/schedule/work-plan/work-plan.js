@@ -3,8 +3,8 @@ import { showSaveResult } from "/common/save-modal.js?v=20261105-result-1";
 import { renderHeader } from "/common/header.js?v=1.1";
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
 import { openPlanTaskModal } from "/common/work-plan-form.js?v=20261105-task-2";
+import { saveApiRequest } from "/common/save/api.js";
 
-const PRESIGN_URL = "https://7bx9hgk4d1.execute-api.ap-northeast-1.amazonaws.com/prod/presign";
 
 // 作業種別（monthly-work の分類に合わせる。廃棄系は計画対象外）
 export const WORK_TYPES = [
@@ -260,10 +260,8 @@ async function save() {
       ...data, month: ym, days: data.days, shipments: data.shipments || {}, memo: element("memo").value.trim(),
       updated_at: new Date().toISOString(),
     }, null, 1);
-    const presign = await fetch(PRESIGN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ key: `data/work-plan/${ym}.json`, contentType: "application/json" }),
+    const presign = await saveApiRequest("/presign", {
+      key: `data/work-plan/${ym}.json`, contentType: "application/json"
     });
     if (!presign.ok) throw new Error(`presign failed (${presign.status})`);
     const { url } = await presign.json();

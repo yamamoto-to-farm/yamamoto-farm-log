@@ -189,12 +189,6 @@ function renderJsonList(container) {
       title: "権限・機械",
       items: [
         {
-          label: "ログイン権限管理",
-          file: "workers.json",
-          data: "workers",
-          desc: "ログインユーザーとロール設定"
-        },
-        {
           label: "機械",
           file: "machines.json",
           data: "machines",

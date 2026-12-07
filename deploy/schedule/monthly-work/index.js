@@ -335,13 +335,14 @@ async function loadJsonTypeRows(type) {
 
 async function loadTypeIndex(type) {
   const paths = [
+    ...(type === "fertilizer" || type === "pesticide" ? [`/data/log-index/${type}.json`] : []),
     `/data/${type}/${type}-index.json`,
     `/data/${type}-index.json`
   ];
 
   for (const path of paths) {
     const data = await loadJSON(path).catch(() => ({}));
-    if (data && typeof data === "object" && Object.keys(data).length > 0) {
+    if (data && typeof data === "object" && !Array.isArray(data) && Object.keys(data).length > 0) {
       return data;
     }
   }

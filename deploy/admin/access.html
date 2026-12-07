@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>在籍状況管理</title>
+  <title>従業員・ログイン管理</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/common/css/main.css?v=1">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
@@ -12,28 +12,49 @@
 <body class="recent-page admin-page">
   <div id="header"></div>
   <main id="page-area" class="page-container" style="display:none;">
-    <h1 class="page-title">在籍状況管理</h1>
-    <p class="info-line" data-help="在籍状況の管理">従業員の在籍状況を管理します。退職者はログイン不可になります。退職にしたら、シフトの<a href="/admin/shift/config.html">スタッフ・設定</a>でも「在籍状況と同期」を押してスタッフから外してください。</p>
+    <h1 class="page-title">従業員・ログイン管理</h1>
+    <p class="info-line">
+      Cognitoのユーザー状態とグループがログイン権限の正本です。退職時はアカウントを無効化し、履歴のため削除せずに保持します。
+      新規作成時は招待メールを送らず、仮パスワードを一度だけ表示します。
+    </p>
+    <p id="users-status" class="info-line" role="status" aria-live="polite"></p>
     <div class="back-action-slot">
-      <a class="secondary-btn" href="/admin/edit-json/index.html?data=workers">ログイン権限管理</a>
-      <a class="secondary-btn" href="/admin/shift/config.html">シフトのスタッフ・設定（同期）</a>
+      <a class="secondary-btn" href="/admin/shift/config.html">シフトのスタッフ・設定</a>
       <a class="secondary-btn" href="/admin/index.html">管理ページに戻る</a>
+      <button id="reload-users-btn" class="secondary-btn" type="button">Cognitoから再読込</button>
     </div>
-    <section class="card" aria-labelledby="employee-list-title">
-      <h2 id="employee-list-title">従業員の在籍状況</h2>
+    <section class="card" aria-labelledby="create-user-title">
+      <h2 id="create-user-title">アカウントを追加</h2>
+      <form id="create-user-form">
+        <div class="form-row">
+          <label class="form-label" for="new-username">識別名（Cognitoユーザー名）</label>
+          <input id="new-username" class="form-input" maxlength="128" pattern="[A-Za-z0-9_.-]+" required>
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="new-display-name">表示名</label>
+          <input id="new-display-name" class="form-input" maxlength="100" required>
+        </div>
+        <div class="form-row">
+          <label class="form-label" for="new-role">権限</label>
+          <select id="new-role" class="form-input" required>
+            <option value="">選択してください</option>
+            <option value="worker">従業員</option>
+            <option value="family">家族</option>
+            <option value="admin">管理者</option>
+          </select>
+        </div>
+        <button id="create-user-btn" class="primary-btn" type="submit">Cognitoユーザーを作成</button>
+      </form>
+      <div id="temporary-password-result" aria-live="polite"></div>
+    </section>
+    <section class="card" aria-labelledby="user-list-title">
+      <h2 id="user-list-title">Cognitoアカウント</h2>
+      <p class="info-line">権限はCognitoグループから表示しています。Cognitoにあるが従業員プロフィールが未登録のアカウントもここに表示されます。</p>
       <div id="employee-list" class="admin-table-scroll"></div>
     </section>
-    <div class="back-action-slot">
-      <button id="save-employees-btn" class="primary-btn" type="button">保存する</button>
-    </div>
   </main>
   <div id="modal-container"></div>
-  <script>
-    fetch("/common/save-modal.html")
-      .then(response => response.text())
-      .then(html => { document.getElementById("modal-container").innerHTML = html; });
-  </script>
-  <script type="module" src="/admin/access.js?v=1"></script>
+  <script type="module" src="/admin/access.js?v=20261207-cognito-groups"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

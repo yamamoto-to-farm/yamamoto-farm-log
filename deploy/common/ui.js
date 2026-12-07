@@ -8,7 +8,7 @@ import { loadJSON, saveJSON } from "./json.js";
 import { saveLog } from "./save/index.js";
 import { nowJstIso } from "./date-utils.js";
 import { getPageAccess, loadAccessPages } from "./page-access.js?v=20261005-1";
-import { hasSession, ensureToken, getUsername, login as cognitoLogin, logout as cognitoLogout, clearSession as clearCognitoSession } from "/photos/auth.js?v=20261029-2";
+import { hasSession, ensureToken, getUsername, getCognitoRole, login as cognitoLogin, logout as cognitoLogout, clearSession as clearCognitoSession } from "/photos/auth.js?v=20261207-cognito-groups";
 
 
 // ===============================
@@ -499,11 +499,14 @@ export async function createWorkerCheckboxes(containerId) {
 
   // 既存選択値（あれば維持）
   const retiredNames = new Set(workers
-    .filter(worker => worker?.role === "worker" && worker.employmentStatus === "retired")
+    .filter(worker => worker?.role === "worker" &&
+      (worker.active === false || worker.employmentStatus === "retired"))
     .map(worker => String(worker.display || "").trim())
     .filter(Boolean));
   const selected = readSelectedWorkers(box).filter(name => !retiredNames.has(name));
-  const selectableWorkers = workers.filter(worker => !(worker?.role === "worker" && worker.employmentStatus === "retired"));
+  const selectableWorkers = workers.filter(worker =>
+    !(worker?.role === "worker" && (worker.active === false || worker.employmentStatus === "retired"))
+  );
 
   // 既定選択: 未選択時はログイン中ユーザーを自動選択
   if (!selected.length) {
@@ -651,20 +654,28 @@ export function getFinalField(
   return auto;
 }
 
-// Cognito ログイン済みなら workers.json の同名ユーザーとしてローカルセッションを発行する
+// Cognitoのユーザー名とグループにプロフィールを結び付けてローカルセッションを発行する
 async function establishCognitoSession() {
   if (!hasSession() || !await ensureToken()) return false;
   const username = getUsername();
+  const role = getCognitoRole();
+  if (!username || !role) {
+    alert("Cognitoのアプリ権限グループが未設定または不正です。管理者に確認してください。");
+    clearAuthStorage();
+    cognitoLogout(location.origin + "/index.html");
+    return false;
+  }
   const res = await fetch("/data/workers.json?v=" + Date.now());
+  if (!res.ok) throw new Error(`従業員プロフィールの読込に失敗しました（${res.status}）。`);
   const users = await res.json();
-  const user = users.find(u => u.name === username && !(u.role === "worker" && u.employmentStatus === "retired"));
+  const user = users.find(u => u.name === username);
   if (!user) {
     alert("このユーザーはこのシステムの利用者として登録されていません");
     clearAuthStorage();
     cognitoLogout(location.origin + "/index.html");
     return false;
   }
-  await issueAuthSession(user);
+  await issueAuthSession({ ...user, role });
   return true;
 }
 
@@ -737,19 +748,29 @@ export async function verifyLocalAuth(options = {}) {
       return false;
     }
 
+    const token = await ensureToken();
+    const cognitoUsername = getUsername();
+    const cognitoRole = getCognitoRole();
+    if (!token || cognitoUsername !== savedHuman || cognitoRole !== savedRole) {
+      await appendSecurityAudit("revoked", "cognito-identity-or-group-mismatch");
+      clearAuthStorage();
+      if (!options?.silent) {
+        alert("Cognitoの認証または権限が更新されました。再ログインしてください。");
+      }
+      if (shouldRedirect) redirectWithReturnUrl();
+      return false;
+    }
+
     // ★ AWS では絶対ルートパスが正解
     const res = await fetch("/data/workers.json?v=" + Date.now());
+    if (!res.ok) throw new Error(`従業員プロフィールの読込に失敗しました（${res.status}）。`);
     const users = await res.json();
 
-    // localStorage の情報が workers.json に存在するか確認
-    const user = users.find(u =>
-      u.name === savedHuman &&
-      u.role === savedRole &&
-      !(u.role === "worker" && u.employmentStatus === "retired")
-    );
+    // workers.json は表示プロフィールのみ。認証ロールはCognitoグループで判定する。
+    const user = users.find(u => u.name === savedHuman);
 
     if (!user) {
-      // 退職者 or 削除されたユーザー
+      // プロフィールがないユーザーはアプリの利用者として扱わない
       await appendSecurityAudit("revoked", "worker-missing");
       clearAuthStorage();
       if (!options?.silent) {

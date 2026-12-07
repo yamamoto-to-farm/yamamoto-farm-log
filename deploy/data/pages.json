@@ -434,17 +434,8 @@
       "openLog": false
     },
     {
-      "id": "login-permissions",
-      "name": "ログイン権限管理",
-      "path": "/admin/edit-json/index.html?data=workers",
-      "category": "管理/アカウント",
-      "roles": ["admin"],
-      "icon": "assets/icons/access.png",
-      "openLog": false
-    },
-    {
       "id": "access",
-      "name": "在籍状況管理",
+      "name": "従業員・ログイン管理",
       "path": "/admin/access.html",
       "category": "管理/アカウント",
       "roles": ["admin"],

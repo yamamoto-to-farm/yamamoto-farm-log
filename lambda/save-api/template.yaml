@@ -1,0 +1,98 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Authenticated storage API for farm records
+
+Parameters:
+  UserPoolId:
+    Type: String
+    Default: ap-northeast-1_OFiPcQjkC
+  UserPoolClientId:
+    Type: String
+    Default: mg1q2dnn576jln28m5sja6eaf
+  DataBucket:
+    Type: String
+    Default: yamamoto-farm-log
+  PublicOrigin:
+    Type: String
+    Default: https://d3sscxnlo0qnhe.cloudfront.net
+
+Resources:
+  SaveApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref PublicOrigin
+        AllowHeaders:
+          - authorization
+          - content-type
+        AllowMethods:
+          - POST
+          - OPTIONS
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}"
+              audience:
+                - !Ref UserPoolClientId
+  SaveFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: lambda_function.lambda_handler
+      Runtime: python3.12
+      Timeout: 20
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref UserPoolId
+          CLIENT_ID: !Ref UserPoolClientId
+          EXPECTED_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}"
+          DATA_BUCKET: !Ref DataBucket
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:AdminGetUser
+                - cognito-idp:AdminListGroupsForUser
+              Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource:
+                - !Sub "arn:${AWS::Partition}:s3:::${DataBucket}/data/*"
+                - !Sub "arn:${AWS::Partition}:s3:::${DataBucket}/logs/*"
+            - Effect: Allow
+              Action: s3:ListBucket
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${DataBucket}"
+            - Effect: Deny
+              Action: s3:PutObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${DataBucket}/data/workers.json"
+      Events:
+        SaveJson:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SaveApi
+            Path: /save-json
+            Method: POST
+        Presign:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SaveApi
+            Path: /presign
+            Method: POST
+        Append:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref SaveApi
+            Path: /append
+            Method: POST
+
+Outputs:
+  ApiBaseUrl:
+    Value: !Sub "https://${SaveApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"

@@ -18,6 +18,9 @@ function setup() {
   const context = vm.createContext({
     console: { warn() {}, error() {} }, window: { addEventListener() {} }, URLSearchParams,
     document: { getElementById: el }, showSaveResult: async message => { context.result = message; },
+    saveApiRequest: async (path, body) => context.fetch(path, {
+      method: "POST", body: JSON.stringify(body)
+    }),
     fetch: async (url, options) => {
       if (options?.method === "PUT") { writes.push(JSON.parse(options.body)); return { ok: true }; }
       if (options?.method === "POST") return { ok: true, json: async () => ({ url: "https://fixture.invalid" }) };

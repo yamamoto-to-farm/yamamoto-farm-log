@@ -24,15 +24,40 @@ export function hasSession() {
   return !!readSession();
 }
 
-// 表示用途のみ。権限判定には使わない(検証は API Gateway 側)。
-export function getUsername() {
+function readClaims() {
+  const token = readSession()?.accessToken;
+  const part = token?.split(".")[1];
+  if (!part) return null;
   try {
-    const part = readSession().accessToken.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    const claims = JSON.parse(decodeURIComponent(escape(atob(part))));
-    return typeof claims.username === "string" ? claims.username : null;
-  } catch (error) {
+    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    return JSON.parse(decodeURIComponent(escape(atob(padded))));
+  } catch {
     return null;
   }
+}
+
+// 表示用途のみ。権限判定には使わない(検証は API Gateway 側)。
+export function getUsername() {
+  const username = readClaims()?.username;
+  return typeof username === "string" ? username : null;
+}
+
+export function roleFromCognitoGroups(groups) {
+  if (!Array.isArray(groups)) return null;
+  const roles = groups.filter(group => ["admin", "family", "worker"].includes(group));
+  return roles.length === 1 ? roles[0] : null;
+}
+
+// UIの権限表示用。API側ではAPI Gatewayが検証したCognitoグループを使う。
+export function getCognitoRole() {
+  const raw = readClaims()?.["cognito:groups"];
+  const groups = Array.isArray(raw)
+    ? raw
+    : typeof raw === "string"
+      ? raw.replace(/[\[\],]/g, " ").split(/\s+/).filter(Boolean)
+      : [];
+  return roleFromCognitoGroups(groups);
 }
 
 export function getToken() {

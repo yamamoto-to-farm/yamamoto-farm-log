@@ -118,7 +118,7 @@ function employmentBadge(loginName) {
   if (!loginName) return ['⚪ 未紐づけ', ""];
   const worker = workerByLogin(loginName);
   if (!worker) return ["⚠ アカウントが見つかりません", "warn"];
-  return worker.employmentStatus === "retired"
+  return worker.active === false || worker.employmentStatus === "retired"
     ? ["🔴 退職済み（このスタッフを削除してください）", "retired"]
     : ["🟢 在籍中", "active"];
 }
@@ -231,7 +231,8 @@ function syncEmployment() {
       unlinked.push(card.querySelector('[data-field="name"]').value);
       return false;
     }
-    return workerByLogin(loginName)?.employmentStatus === "retired";
+    const worker = workerByLogin(loginName);
+    return worker?.active === false || worker?.employmentStatus === "retired";
   });
   if (!targets.length) {
     alert("退職済みのスタッフはいません。在籍状況と一致しています。"

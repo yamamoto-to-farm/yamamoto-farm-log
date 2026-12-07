@@ -1,4 +1,5 @@
 // =========================================================
+import { saveApiRequest } from "./save/api.js";
 // common/json.js — CloudFront + saveJSON API 対応版
 // =========================================================
 
@@ -32,18 +33,12 @@ export async function loadJSON(path) {
 // JSON 保存（saveJSON API）
 // ---------------------------------------------------------
 export async function saveJSON(path, jsonObj) {
-  const url = "https://whc3hq3yq6.execute-api.ap-northeast-1.amazonaws.com/prod/save-json";
-
   const body = {
     path: path,
     content: JSON.stringify(jsonObj)
   };
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body)
-  });
+  const res = await saveApiRequest("/save-json", body);
 
   // ★ HTTP レベルで失敗していないかチェック
   if (!res.ok) {
@@ -57,12 +52,11 @@ export async function saveJSON(path, jsonObj) {
   try {
     data = JSON.parse(text);
   } catch {
-    data = {};
+    throw new Error("saveJSON failed: invalid response");
   }
 
-  // ★ Lambda のレスポンスは { ok: true } が body に入っている
-  //   ただし data.ok が undefined でも HTTP 200 なら成功扱いにする
-  if (data.ok === false) {
+  // Lambda の成功応答は { ok: true }。
+  if (data.ok !== true) {
     throw new Error("saveJSON failed: " + text);
   }
 

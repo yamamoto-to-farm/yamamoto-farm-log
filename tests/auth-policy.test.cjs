@@ -10,7 +10,15 @@ function source(path) {
     .replace(/\bexport /g, "");
 }
 
-function setup({ prefixes = [], issuedMinutes = 40, idleMinutes = 0, allowed = true } = {}) {
+function setup({
+  prefixes = [],
+  issuedMinutes = 40,
+  idleMinutes = 0,
+  allowed = true,
+  profileRole = "admin",
+  profileStatus,
+  profileActive
+} = {}) {
   const now = Date.now();
   const storage = new Map(Object.entries({
     human: "test-user", role: "admin", authVersion: "1",
@@ -35,7 +43,19 @@ function setup({ prefixes = [], issuedMinutes = 40, idleMinutes = 0, allowed = t
     loadJSON: async path => path.includes("auth-config")
       ? { sensitivePathPrefixes: prefixes }
       : { authVersion: 1 },
-    fetch: async () => ({ json: async () => [{ name: "test-user", role: "admin" }] }),
+    ensureToken: async () => "valid-token",
+    getUsername: () => "test-user",
+    getCognitoRole: () => "admin",
+    hasSession: () => true,
+    fetch: async () => ({
+      ok: true,
+      json: async () => [{
+        name: "test-user",
+        role: profileRole,
+        employmentStatus: profileStatus,
+        active: profileActive
+      }]
+    }),
     loadAccessPages: async () => [],
     getPageAccess: () => ({ allowed }),
     audit: (event, detail) => audits.push({ event, detail })
@@ -50,6 +70,16 @@ test("admin access after 30 minutes follows the ordinary session policy", async 
   assert.equal(await vm.runInContext("verifyLocalAuth({ noRedirect: true })", context), true);
   assert.equal(storage.get("role"), "admin");
   assert.equal(audits.length, 0);
+});
+
+test("Cognito role remains authoritative over workers.json role fields", async () => {
+  const { context } = setup({ profileRole: "worker", profileStatus: "retired" });
+  assert.equal(await vm.runInContext("verifyLocalAuth({ noRedirect: true })", context), true);
+});
+
+test("the public profile's active flag does not determine Cognito access", async () => {
+  const { context } = setup({ profileActive: false });
+  assert.equal(await vm.runInContext("verifyLocalAuth({ noRedirect: true })", context), true);
 });
 
 test("explicit sensitive paths still require reauthentication", async () => {

@@ -110,6 +110,10 @@ function isDuplicateEntry(existingEntry, newEntry) {
    3. インデックス読み込み（正規構造を優先）
 --------------------------------------------------------- */
 async function loadIndex(type) {
+  if (type === "fertilizer" || type === "pesticide") {
+    const separate = await safeLoadIndexJson(`/data/log-index/${type}.json`);
+    if (!Array.isArray(separate) && Object.keys(separate).length) return separate;
+  }
 
   // 正規構造（Farm OS 標準）
   const pathB = `/data/${type}/${type}-index.json`;
@@ -119,14 +123,14 @@ async function loadIndex(type) {
 
   // B を先に試す（404 は空扱い）
   let data = await safeLoadIndexJson(pathB);
-  if (data && Object.keys(data).length !== 0) {
+  if (data && !Array.isArray(data) && Object.keys(data).length !== 0) {
     debugLog(`[loadIndex] loaded from B: ${pathB}`);
     return data;
   }
 
   // A を試す（404 は空扱い）
   data = await safeLoadIndexJson(pathA);
-  if (data && Object.keys(data).length !== 0) {
+  if (data && !Array.isArray(data) && Object.keys(data).length !== 0) {
     debugLog(`[loadIndex] loaded from A: ${pathA}`);
     return data;
   }
@@ -150,6 +154,9 @@ async function safeLoadIndexJson(path) {
    4. インデックス更新（正規構造を優先して保存）
 --------------------------------------------------------- */
 async function resolveIndexSavePath(type) {
+  if (type === "fertilizer" || type === "pesticide") {
+    return `data/log-index/${type}.json`;
+  }
   if (indexSavePathCache.has(type)) {
     return indexSavePathCache.get(type);
   }

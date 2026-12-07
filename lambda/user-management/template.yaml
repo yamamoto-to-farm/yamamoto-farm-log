@@ -1,0 +1,126 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Cognito-authoritative employee account management API
+
+Parameters:
+  UserPoolId:
+    Type: String
+    Default: ap-northeast-1_OFiPcQjkC
+  UserPoolClientId:
+    Type: String
+    Default: mg1q2dnn576jln28m5sja6eaf
+  WorkersBucket:
+    Type: String
+    Default: yamamoto-farm-log
+  PublicOrigin:
+    Type: String
+    Default: https://d3sscxnlo0qnhe.cloudfront.net
+
+Resources:
+  UserManagementApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      StageName: prod
+      CorsConfiguration:
+        AllowOrigins:
+          - !Ref PublicOrigin
+        AllowHeaders:
+          - authorization
+          - content-type
+        AllowMethods:
+          - GET
+          - POST
+          - PATCH
+          - OPTIONS
+        MaxAge: 600
+      Auth:
+        DefaultAuthorizer: CognitoJwtAuthorizer
+        Authorizers:
+          CognitoJwtAuthorizer:
+            IdentitySource: "$request.header.Authorization"
+            JwtConfiguration:
+              issuer: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}"
+              audience:
+                - !Ref UserPoolClientId
+
+  UserManagementFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      CodeUri: .
+      Handler: lambda_function.lambda_handler
+      Runtime: python3.12
+      MemorySize: 128
+      Timeout: 20
+      Environment:
+        Variables:
+          USER_POOL_ID: !Ref UserPoolId
+          CLIENT_ID: !Ref UserPoolClientId
+          EXPECTED_ISSUER: !Sub "https://cognito-idp.${AWS::Region}.amazonaws.com/${UserPoolId}"
+          WORKERS_BUCKET: !Ref WorkersBucket
+          WORKERS_KEY: data/workers.json
+      Policies:
+        - Version: "2012-10-17"
+          Statement:
+            - Effect: Allow
+              Action:
+                - cognito-idp:ListUsers
+                - cognito-idp:ListUsersInGroup
+                - cognito-idp:AdminListGroupsForUser
+                - cognito-idp:AdminGetUser
+                - cognito-idp:AdminCreateUser
+                - cognito-idp:AdminDeleteUser
+                - cognito-idp:AdminAddUserToGroup
+                - cognito-idp:AdminRemoveUserFromGroup
+                - cognito-idp:AdminEnableUser
+                - cognito-idp:AdminDisableUser
+                - cognito-idp:AdminUserGlobalSignOut
+                - cognito-idp:AdminSetUserPassword
+              Resource: !Sub "arn:${AWS::Partition}:cognito-idp:${AWS::Region}:${AWS::AccountId}:userpool/${UserPoolId}"
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${WorkersBucket}/data/workers.json"
+            - Effect: Allow
+              Action:
+                - s3:GetObject
+                - s3:PutObject
+              Resource: !Sub "arn:${AWS::Partition}:s3:::${WorkersBucket}/data/.locks/user-management.json"
+      Events:
+        ListUsers:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref UserManagementApi
+            Path: /users
+            Method: GET
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        CreateUser:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref UserManagementApi
+            Path: /users
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        UpdateUser:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref UserManagementApi
+            Path: /users/{username}
+            Method: PATCH
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+        ResetPassword:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref UserManagementApi
+            Path: /users/{username}/temporary-password
+            Method: POST
+            Auth:
+              Authorizer: CognitoJwtAuthorizer
+
+Outputs:
+  ApiBaseUrl:
+    Description: Set USERS_API_BASE_URL in deploy/admin/users-api-config.js to this value
+    Value: !Sub "https://${UserManagementApi}.execute-api.${AWS::Region}.${AWS::URLSuffix}/prod"

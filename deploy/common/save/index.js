@@ -6,11 +6,8 @@ import {
   completeSaveModal
 } from "../save-modal.js?v=2026031418";
 import { recordMonthlyWorkEntries } from "../monthly-work-summary.js?v=1";
+import { saveApiRequest } from "./api.js";
 
-const PRESIGN_URL =
-  "https://7bx9hgk4d1.execute-api.ap-northeast-1.amazonaws.com/prod/presign";
-const APPEND_URL =
-  "https://kv4z4gjnq9.execute-api.ap-northeast-1.amazonaws.com/prod/append";
 const SAVE_UPLOAD_CONCURRENCY = 4;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
@@ -119,13 +116,9 @@ async function saveToS3(payload) {
   if (payload.csv && replaceCsv === "") {
     dbg("mode: append");
 
-    const res = await fetch(APPEND_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const res = await saveApiRequest("/append", {
         type: payload.type,
         line: payload.csv
-      })
     });
 
     const json = await res.json();
@@ -210,14 +203,10 @@ async function saveToS3(payload) {
     dbg("key:", file.key);
     dbg("contentType:", file.contentType);
 
-    const presignRes = await fetchWithRetry(PRESIGN_URL, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+    const presignRes = await saveApiRequest("/presign", {
         key: file.key,
         contentType: file.contentType
-      })
-    }, 2);
+    });
 
     if (!presignRes.ok) {
       const body = await presignRes.text().catch(() => "");
@@ -225,13 +214,11 @@ async function saveToS3(payload) {
     }
 
     const { url } = await presignRes.json();
-    dbg("presigned URL:", url);
-
     dbg("---- PUT request ----");
-    dbg("PUT to:", url);
 
     const putRes = await fetchWithRetry(url, {
       method: "PUT",
+      headers: { "Content-Type": file.contentType },
       body: file.content
     }, 1);
 

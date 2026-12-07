@@ -166,6 +166,9 @@ function replacePlantingRefValue(rawValue, renameMap) {
 
 async function loadTypeIndex(type) {
   const candidates = [
+    ...(type === "fertilizer" || type === "pesticide"
+      ? [{ load: `/data/log-index/${type}.json`, save: `data/log-index/${type}.json` }]
+      : []),
     { load: `/data/${type}/${type}-index.json`, save: `data/${type}/${type}-index.json` },
     { load: `/data/${type}-index.json`, save: `data/${type}-index.json` }
   ];
@@ -173,8 +176,11 @@ async function loadTypeIndex(type) {
   for (const c of candidates) {
     try {
       const data = await loadJSON(c.load);
-      if (data && typeof data === "object") {
-        return { data, savePath: c.save };
+      if (data && typeof data === "object" && !Array.isArray(data)) {
+        const savePath = type === "fertilizer" || type === "pesticide"
+          ? `data/log-index/${type}.json`
+          : c.save;
+        return { data, savePath };
       }
     } catch {
       // ignore and try next
