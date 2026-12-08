@@ -115,7 +115,7 @@ function createViewWorkCard(w) {
 
   const h3 = document.createElement("h3");
   h3.className = `view-card-title ${getWorkToneClass(title)}`;
-  const titleLinkInfo = resolveWorkTitleLink(baseTitle);
+  const titleLinkInfo = resolveWorkTitleLink(baseTitle, date);
   if (titleLinkInfo?.href) {
     const titleLink = document.createElement("a");
     titleLink.className = "work-title-link";
@@ -402,12 +402,27 @@ function resolveWorkLogType(title) {
   return matched?.type || "all";
 }
 
-function resolveWorkTitleLink(title) {
+function resolveWorkTitleLink(title, date = "") {
   const text = String(title || "").trim();
   if (!text) return { href: "/", kind: "fallback" };
 
   const matched = WORK_LIST_LINK_RULES.find(rule => rule.pattern.test(text));
   if (matched?.href) {
+    if (matched.kind === "kpi") {
+      const diaryDate = new Date(`${date}T00:00:00Z`);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(date) && !Number.isNaN(diaryDate.valueOf())
+        && diaryDate.toISOString().slice(0, 10) === date) {
+        const start = new Date(diaryDate);
+        start.setUTCDate(start.getUTCDate() - 4);
+        const end = new Date(diaryDate);
+        end.setUTCDate(end.getUTCDate() + 2);
+        const params = new URLSearchParams({
+          from: start.toISOString().slice(0, 10),
+          to: end.toISOString().slice(0, 10)
+        });
+        return { href: `/performance/kpi-month.html?${params}`, kind: matched.kind };
+      }
+    }
     return { href: matched.href, kind: matched.kind || "list" };
   }
 
