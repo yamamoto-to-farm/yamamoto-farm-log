@@ -116,3 +116,10 @@ test("KPI table retains all months, totals and drilldowns inside a keyboard-scro
   assert.match(page, /\.kpi-table-scroll \{[^}]*overflow-x: auto/);
   assert.match(page, /@media print \{\s*\.kpi-table-scroll \{ overflow: visible/);
 });
+
+test("monthly harvest KPI provides a smart return link to the originating page", () => {
+  const page = read("performance/kpi-month.html");
+  assert.match(page, /<a id="kpi-month-back-btn" href="\/performance\/harvest-kpi\.html" class="secondary-btn unified-back-btn">← 元のページへ戻る<\/a>/);
+  assert.match(page, /import \{ setupSmartBackButton \} from "\/common\/navigation-back\.js\?v=1"/);
+  assert.match(page, /setupSmartBackButton\(\{\s*elementId: "kpi-month-back-btn",\s*fallbackPath: "\/performance\/harvest-kpi\.html"\s*\}\)/);
+});
