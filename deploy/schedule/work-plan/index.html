@@ -26,7 +26,7 @@
       <button id="save" class="primary-btn wp-save" type="button" hidden>保存する</button>
     </section>
 
-    <section class="card" aria-labelledby="comparison-title">
+    <section class="card" id="comparison-card" aria-labelledby="comparison-title" hidden>
       <div class="wp-comparison-heading">
         <h2 class="wp-h2" id="comparison-title">出荷目標・計画・実績</h2>
         <button id="refresh-comparison" class="secondary-btn" type="button">目標・実績を再読込</button>
@@ -43,8 +43,11 @@
         <p id="comparison-shipping-gap"></p>
       </div>
       <p class="wp-comparison-error" id="comparison-errors" role="status" aria-live="polite"></p>
-      <p class="wp-note">登録済み出荷予定は、このカレンダーに入力した契約出荷予定です。JAへの申込み完了を自動確認するものではありません。出荷実績は出荷記録の基数を出荷日で集計し、売上通知書の有無には左右されません。</p>
-      <p class="wp-note">未設定・未登録・記録なしは0基と区別します。差分は同じ月の総基数の比較であり、予定との個別照合や収穫不足の予測ではありません。当初計画は上書きせず、作況・最新の収穫見込みは今後別に扱います。</p>
+      <details class="wp-note wp-comparison-help">
+        <summary>集計の見方・注意点</summary>
+        <p>登録済み出荷予定は、このカレンダーに入力した契約出荷予定です。JAへの申込み完了を自動確認するものではありません。出荷実績は出荷記録の基数を出荷日で集計し、売上通知書の有無には左右されません。</p>
+        <p>未設定・未登録・記録なしは0基と区別します。差分は同じ月の総基数の比較であり、予定との個別照合や収穫不足の予測ではありません。当初計画は上書きせず、作況・最新の収穫見込みは今後別に扱います。</p>
+      </details>
       <nav class="wp-comparison-links" aria-label="計画・実績の確認先">
         <a href="/schedule/annual-list/annual-list.html">年間作付計画を見る</a>
         <a href="/schedule/plan.html">播種・定植計画を見る</a>

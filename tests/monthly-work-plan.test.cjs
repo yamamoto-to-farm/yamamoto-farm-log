@@ -29,7 +29,7 @@ function setup() {
     },
   });
   vm.runInContext(strip(read("schedule/work-plan/work-plan.js")), context);
-  vm.runInContext('ym="2026-12"; editingDate="2026-12-16"; loadReady=true; data={days:{},shipments:{}};', context);
+  vm.runInContext('ym="2026-12"; editingDate="2026-12-16"; loadReady=true; canEdit=true; data={days:{},shipments:{}};', context);
   return { context, el, writes };
 }
 function workRow(date, type = "harvest") {
@@ -402,6 +402,11 @@ test("comparison distinguishes absent records from explicit zero and missing sou
   context.loadJSON = async () => { const error = new Error("not found"); error.status = 404; throw error; };
   await context.refreshComparison();
   assert.equal(el("comparison-target").textContent, "未作成");
+  vm.runInContext('data.shipments={"2026-12-16":Number.MAX_SAFE_INTEGER,"2026-12-17":Number.MAX_SAFE_INTEGER};', context);
+  context.render();
+  assert.equal(el("comparison-registered").textContent, "集計エラー");
+  assert.match(el("comparison-registered-note").textContent, /基数が不正/);
+  assert.match(el("calendar").innerHTML, /出荷/);
 });
 
 test("late comparison requests cannot replace a different month's results", async () => {
@@ -423,4 +428,32 @@ test("late comparison requests cannot replace a different month's results", asyn
   assert.equal(el("comparison-actual").textContent, "10基");
   assert.match(el("comparison-period").textContent, /2027年1月/);
   assert.equal(el("refresh-comparison").disabled, false);
+});
+
+test("workers retain the work calendar without fetching annual goals or shipment actuals", async () => {
+  const { context, el } = setup();
+  vm.runInContext("canEdit=false;", context);
+  let requests = 0;
+  context.loadJSON = context.loadCSV = async () => { requests++; return {}; };
+  await context.load();
+  await context.refreshComparison();
+  assert.equal(requests, 0);
+  assert.match(el("calendar").innerHTML, /wp-cal/);
+  assert.match(read("schedule/work-plan/index.html"), /id="comparison-card"[^>]*hidden/);
+});
+
+test("a late monthly-plan response cannot overwrite the next month's calendar or comparison", async () => {
+  const { context, el } = setup();
+  const requests = [];
+  context.fetch = () => new Promise(resolve => requests.push(resolve));
+  const older = context.load();
+  vm.runInContext('ym="2027-01";', context);
+  const newer = context.load();
+  requests[1]({ ok: true, json: async () => ({ days: {}, shipments: { "2027-01-03": 30 }, memo: "January" }) });
+  await newer;
+  requests[0]({ ok: true, json: async () => ({ days: {}, shipments: { "2026-12-03": 20 }, memo: "December" }) });
+  await older;
+  assert.equal(el("memo").value, "January");
+  assert.equal(el("comparison-registered").textContent, "30基");
+  assert.match(el("month-title").textContent, /2027年1月/);
 });

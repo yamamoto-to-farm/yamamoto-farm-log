@@ -7,14 +7,16 @@
 #status.error { color: #c62828; }
 .wp-comparison-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .wp-comparison-heading .wp-h2 { margin: 0; }
-.wp-comparison { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; }
-.wp-comparison > div { min-width: 0; padding: 14px; border-radius: 8px; background: #edf5f2; }
+.wp-comparison { display: flex; flex-wrap: wrap; gap: 12px; }
+.wp-comparison > div { flex: 1 1 180px; box-sizing: border-box; min-width: 0; padding: 14px; border-radius: 8px; background: #edf5f2; }
 .wp-comparison dt { font-size: .85rem; }
 .wp-comparison dd { margin: 8px 0 0; font-size: 1.35rem; font-weight: 700; overflow-wrap: anywhere; }
 .wp-comparison dd.wp-note { font-size: .8rem; font-weight: normal; }
 .wp-comparison-gaps { display: flex; flex-wrap: wrap; gap: 8px 24px; }
 .wp-comparison-gaps p { margin: 4px 0; font-size: .9rem; }
 .wp-comparison-error { color: #b91c1c; white-space: pre-wrap; }
+.wp-comparison-help { margin: 12px 0; }
+.wp-comparison-help summary { cursor: pointer; }
 .wp-comparison-links { display: flex; flex-wrap: wrap; gap: 12px 24px; font-size: .9rem; }
 
 .wp-cal { width: 100%; border-collapse: collapse; table-layout: fixed; }

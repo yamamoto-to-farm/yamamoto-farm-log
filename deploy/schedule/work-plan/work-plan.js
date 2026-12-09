@@ -101,6 +101,7 @@ export function monthlyShippingTotal(rows, month) {
 }
 
 function renderComparison() {
+  if (!canEdit) return;
   const formatUnits = count => `${count.toLocaleString("ja-JP", { maximumFractionDigits: 2 })}基`;
   const fromSource = (source, key) => source.state === "ready" ? (key ? source.value[key] : source.value) : {
     units: null, empty: { loading: "読込中", missing: "未作成", error: "取得エラー" }[source.state],
@@ -109,11 +110,19 @@ function renderComparison() {
   const target = fromSource(comparison.annual, "target");
   const planned = fromSource(comparison.annual, "planned");
   const shipments = Object.values(data.shipments || {});
-  const registered = loadReady ? {
-    units: sumCounts(shipments, "登録済み出荷予定"),
-    empty: "未登録",
-    note: `${shipments.length}日分の合計${dirty ? "・編集中（未保存の変更あり）" : "・保存済み"}`,
-  } : { units: null, empty: planLoadError ? "取得エラー" : "読込中", note: "" };
+  let registered = { units: null, empty: planLoadError ? "取得エラー" : "読込中", note: "" };
+  if (loadReady) {
+    try {
+      registered = {
+        units: sumCounts(shipments, "登録済み出荷予定"),
+        empty: "未登録",
+        note: `${shipments.length}日分の合計${dirty ? "・編集中（未保存の変更あり）" : "・保存済み"}`,
+      };
+    } catch (error) {
+      console.warn("[work-plan] shipment comparison failed", error);
+      registered = { units: null, empty: "集計エラー", note: error.message };
+    }
+  }
   const actual = fromSource(comparison.actual);
   for (const [id, metric] of Object.entries({ target, planned, registered, actual })) {
     element(`comparison-${id}`).textContent = metric.units === null ? metric.empty || "未設定" : formatUnits(metric.units);
@@ -135,6 +144,7 @@ function renderComparison() {
 }
 
 async function refreshComparison() {
+  if (!canEdit) return;
   const generation = ++comparisonGeneration, month = ym;
   comparison = { annual: { state: "loading" }, actual: { state: "loading" } };
   element("refresh-comparison").disabled = true;
@@ -520,6 +530,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (!ok) return;
   renderHeader({});
   canEdit = ["family", "admin"].includes(window.currentRole);
+  element("comparison-card").hidden = !canEdit;
   element("page-area").hidden = false;
   element("save").hidden = !canEdit;
   element("import-plans").hidden = !canEdit;
