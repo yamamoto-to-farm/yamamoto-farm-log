@@ -17,6 +17,7 @@ function setup() {
   };
   const context = vm.createContext({
     console: { warn() {}, error() {} }, window: { addEventListener() {} }, URLSearchParams,
+    loadJSON: async () => ({}), loadCSV: async () => [], normalizeKeys: rows => rows,
     document: { getElementById: el }, showSaveResult: async message => { context.result = message; },
     saveApiRequest: async (path, body) => context.fetch(path, {
       method: "POST", body: JSON.stringify(body)
@@ -53,9 +54,13 @@ test("shipment belongs to the selected date and never follows a moved harvest", 
   assert.equal(vm.runInContext('data.shipments["2026-12-15"]', context), undefined);
   assert.equal(vm.runInContext('data.days["2026-12-15"][0].src', context), "original-import");
   assert.match(el("calendar").innerHTML, /出荷 12基/);
+  assert.equal(el("comparison-registered").textContent, "12基");
+  assert.match(el("comparison-registered-note").textContent, /未保存/);
   await context.save();
   assert.equal(writes[0].shipments["2026-12-16"], 12);
   assert.equal(writes[0].days["2026-12-15"][0].type, "harvest");
+  assert.equal(Object.hasOwn(writes[0], "comparison"), false);
+  assert.doesNotMatch(el("comparison-registered-note").textContent, /未保存/);
 });
 test("blank removes shipping only, zero is explicit, and invalid quantity preserves the draft", () => {
   const { context, el } = setup();
@@ -303,4 +308,119 @@ test("monthly shipping quantity replaces the work pill without changing entries 
     context.render();
     assert.match(el("calendar").innerHTML, />出荷 ×2<\/span>/);
   }
+});
+
+test("monthly comparison reads crop-year plans without adding duplicate years or treating blanks as zero", () => {
+  const { context } = setup();
+  const annual = {
+    "2025": {
+      step1: { months: [{ month: "2026-01", targetUnits: "500" }, { month: "2026-12", targetUnits: "999" }] },
+      step2: { rows: [{ month: "2026-01", targetUnits: "200" }, { month: "2026-01", targetUnits: "280" },
+        { month: "2026-12", targetUnits: "999" }] },
+    },
+    "2026": {
+      step1: { months: [{ month: "2026-12", targetUnits: "0" }] },
+      step2: { rows: [{ month: "2026-12", targetUnits: "0" }] },
+    },
+  };
+  const january = context.monthlyPlanTotals(annual, "2026-01");
+  assert.equal(january.target.units, 500);
+  assert.equal(january.planned.units, 480);
+  const december = context.monthlyPlanTotals(annual, "2026-12");
+  assert.equal(december.target.units, 0);
+  assert.equal(december.planned.units, 0);
+  assert.equal(context.monthlyPlanTotals(annual, "2026-11").target.units, null);
+  annual["2026"].step1.months[0].targetUnits = "";
+  annual["2026"].step2.rows.push({ month: "2026-12", targetUnits: "" });
+  const incomplete = context.monthlyPlanTotals(annual, "2026-12");
+  assert.equal(incomplete.target.units, null);
+  assert.equal(incomplete.planned.units, null);
+  assert.equal(incomplete.planned.empty, "一部未入力");
+  annual["2026"].step2.rows[1].targetUnits = "-1";
+  assert.throws(() => context.monthlyPlanTotals(annual, "2026-12"), /基数が不正/);
+});
+
+test("actual shipment units follow shipping date, preserve unknowns, and reject invalid monthly records", () => {
+  const { context } = setup();
+  const rows = [
+    { shippingDate: "2026-12-01", bins: "12", harvestDate: "2026-11-30" },
+    { shippingDate: "2026-12-02", bins: "8" },
+    { shippingDate: "2026-11-30", bins: "100" },
+  ];
+  assert.equal(context.monthlyShippingTotal(rows, "2026-12").units, 20);
+  assert.equal(context.monthlyShippingTotal([], "2026-12").units, null);
+  assert.equal(context.monthlyShippingTotal([{ shippingDate: "2026-12-01", bins: "0" }], "2026-12").units, 0);
+  assert.equal(context.monthlyShippingTotal([...rows, { shippingDate: "2026-12-03", bins: "" }], "2026-12").units, null);
+  assert.throws(() => context.monthlyShippingTotal([{ shippingDate: "2026-12-32", bins: "1" }], "2026-12"), /日付が不正/);
+  assert.throws(() => context.monthlyShippingTotal([{ shippingDate: "2026-12-03", bins: "bad" }], "2026-12"), /基数が不正/);
+});
+
+test("comparison source failures are visible and retry preserves unsaved plans and remaining sources", async () => {
+  const { context, el, writes } = setup();
+  vm.runInContext('data={days:{"2026-12-16":[{type:"harvest",note:"draft"}]},shipments:{"2026-12-16":450}};dirty=true;', context);
+  el("memo").value = "unsaved memo";
+  context.loadJSON = async () => { throw new Error("annual unavailable"); };
+  context.loadCSV = async () => [{ shippingDate: "2026-12-01", bins: "200" }];
+  await context.refreshComparison();
+  assert.equal(el("comparison-target").textContent, "取得エラー");
+  assert.match(el("comparison-errors").textContent, /年間計画.*annual unavailable/);
+  assert.equal(el("comparison-actual").textContent, "200基");
+  assert.equal(el("comparison-registered").textContent, "450基");
+  assert.equal(el("comparison-shipping-gap").textContent, "登録済み出荷予定 − 出荷実績：+250基");
+  context.loadJSON = async () => ({ "2026": {
+    step1: { months: [{ month: "2026-12", targetUnits: "500" }] },
+    step2: { rows: [{ month: "2026-12", targetUnits: "480" }] },
+  } });
+  await context.refreshComparison();
+  assert.equal(el("comparison-errors").textContent, "");
+  assert.equal(el("comparison-target").textContent, "500基");
+  assert.equal(el("comparison-planned").textContent, "480基");
+  assert.equal(el("comparison-plan-gap").textContent, "作付計画 − 当初目標：-20基");
+  assert.match(el("comparison-registered-note").textContent, /未保存/);
+  assert.equal(vm.runInContext('data.days["2026-12-16"][0].note', context), "draft");
+  assert.equal(el("memo").value, "unsaved memo");
+  assert.equal(writes.length, 0);
+  assert.equal(el("comparison-kpi-link").href, "/performance/kpi-month.html?from=2026-12-01&to=2026-12-31");
+  context.loadCSV = async () => { throw new Error("shipping unavailable"); };
+  await context.refreshComparison();
+  assert.equal(el("comparison-actual").textContent, "取得エラー");
+  assert.equal(el("comparison-target").textContent, "500基");
+  assert.match(el("comparison-shipping-gap").textContent, /数量が揃っていません/);
+});
+
+test("comparison distinguishes absent records from explicit zero and missing source files", async () => {
+  const { context, el } = setup();
+  await context.refreshComparison();
+  assert.equal(el("comparison-target").textContent, "未設定");
+  assert.equal(el("comparison-registered").textContent, "未登録");
+  assert.equal(el("comparison-actual").textContent, "記録なし");
+  vm.runInContext('data.shipments={"2026-12-16":0};', context);
+  context.loadCSV = async () => [{ shippingDate: "2026-12-01", bins: "0" }];
+  await context.refreshComparison();
+  assert.equal(el("comparison-registered").textContent, "0基");
+  assert.equal(el("comparison-actual").textContent, "0基");
+  context.loadJSON = async () => { const error = new Error("not found"); error.status = 404; throw error; };
+  await context.refreshComparison();
+  assert.equal(el("comparison-target").textContent, "未作成");
+});
+
+test("late comparison requests cannot replace a different month's results", async () => {
+  const { context, el } = setup();
+  const annualRequests = [], weightRequests = [];
+  context.loadJSON = () => new Promise(resolve => annualRequests.push(resolve));
+  context.loadCSV = () => new Promise(resolve => weightRequests.push(resolve));
+  const older = context.refreshComparison();
+  vm.runInContext('ym="2027-01";', context);
+  const newer = context.refreshComparison();
+  annualRequests[1]({ "2026": { step1: { months: [{ month: "2027-01", targetUnits: "600" }] } } });
+  weightRequests[1]([{ shippingDate: "2027-01-03", bins: "10" }]);
+  await newer;
+  assert.equal(el("comparison-target").textContent, "600基");
+  annualRequests[0]({ "2026": { step1: { months: [{ month: "2026-12", targetUnits: "500" }] } } });
+  weightRequests[0]([{ shippingDate: "2026-12-03", bins: "20" }]);
+  await older;
+  assert.equal(el("comparison-target").textContent, "600基");
+  assert.equal(el("comparison-actual").textContent, "10基");
+  assert.match(el("comparison-period").textContent, /2027年1月/);
+  assert.equal(el("refresh-comparison").disabled, false);
 });

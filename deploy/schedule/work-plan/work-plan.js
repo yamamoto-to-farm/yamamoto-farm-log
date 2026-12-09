@@ -2,6 +2,7 @@ import { verifyLocalAuth } from "/common/ui.js?v=1";
 import { showSaveResult } from "/common/save-modal.js?v=20261105-result-1";
 import { renderHeader } from "/common/header.js?v=1.1";
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
+import { loadJSON } from "/common/json.js";
 import { openPlanTaskModal } from "/common/work-plan-form.js?v=20261105-task-2";
 import { saveApiRequest } from "/common/save/api.js";
 
@@ -28,11 +29,134 @@ let dirty = false;
 let canEdit = false;
 let editingDate = null;
 let loadReady = false;
+let loadGeneration = 0;
+let comparisonGeneration = 0;
+let planLoadError = false;
+let comparison = { annual: { state: "loading" }, actual: { state: "loading" } };
 const escape = value => String(value ?? "").replace(/[&<>"']/g,
   char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 const TASK_TYPES = { ...Object.fromEntries(WORK_TYPES.map(([key, label]) => [label, key])),
   "草刈り": "weeding", "草とり": "hand-weeding" };
 const taskLabel = entry => (entry.task === "出荷調整" ? "出荷" : entry.task) || TYPE_LABEL[entry.type] || entry.type;
+
+function countValue(value, label) {
+  if (value === null || value === undefined || (typeof value === "string" && !value.trim())) return null;
+  const count = Number(value);
+  if (!["string", "number"].includes(typeof value) || !Number.isFinite(count) || count < 0 || count > Number.MAX_SAFE_INTEGER) {
+    throw new Error(`${label}の基数が不正です。`);
+  }
+  return count;
+}
+
+function sumCounts(values, label) {
+  const counts = values.map(value => countValue(value, label));
+  if (!counts.length || counts.includes(null)) return null;
+  return countValue(counts.reduce((sum, count) => sum + count, 0), label);
+}
+
+export function monthlyPlanTotals(annual, month) {
+  if (!annual || typeof annual !== "object" || Array.isArray(annual)) throw new Error("年間計画の保存形式が不正です。");
+  const year = Number(month.slice(0, 4));
+  let target = null, planned = null;
+  for (const planYear of [year - 1, year]) {
+    const plan = annual[String(planYear)];
+    if (!plan) continue;
+    if (plan.step1?.months !== undefined && !Array.isArray(plan.step1.months)
+        || plan.step2?.rows !== undefined && !Array.isArray(plan.step2.rows)) {
+      throw new Error("年間計画の月別データが不正です。");
+    }
+    const step1 = plan.step1?.months?.find(row => row?.month === month);
+    if (step1) target = {
+      units: countValue(step1.targetUnits, "STEP1"),
+      note: `${planYear}年度のSTEP1に保存された当初目標`,
+    };
+    const rows = plan.step2?.rows?.filter(row => row?.month === month) || [];
+    if (rows.length) planned = {
+      units: sumCounts(rows.map(row => row.targetUnits), "STEP2"),
+      note: `${planYear}年度のSTEP2・${rows.length}行の目標基数合計`,
+      empty: "一部未入力",
+    };
+  }
+  return {
+    target: target || { units: null, note: "この月のSTEP1は未設定です。" },
+    planned: planned || { units: null, note: "この月のSTEP2は未設定です。" },
+  };
+}
+
+export function monthlyShippingTotal(rows, month) {
+  const matching = rows.filter(row => String(row.shippingDate || "").startsWith(`${month}-`));
+  const last = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 0)).getUTCDate();
+  for (const row of matching) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.shippingDate)
+        || Number(row.shippingDate.slice(8)) < 1 || Number(row.shippingDate.slice(8)) > last) {
+      throw new Error("出荷実績の日付が不正です。");
+    }
+  }
+  const units = sumCounts(matching.map(row => row.bins), "出荷実績");
+  return {
+    units,
+    empty: matching.length ? "基数未入力あり" : "記録なし",
+    note: matching.length ? `出荷日がこの月の${matching.length}件を集計（記録済み分）` : "この月の出荷記録はありません。",
+  };
+}
+
+function renderComparison() {
+  const formatUnits = count => `${count.toLocaleString("ja-JP", { maximumFractionDigits: 2 })}基`;
+  const fromSource = (source, key) => source.state === "ready" ? (key ? source.value[key] : source.value) : {
+    units: null, empty: { loading: "読込中", missing: "未作成", error: "取得エラー" }[source.state],
+    note: source.state === "missing" ? "参照元のファイルは未作成です。" : "",
+  };
+  const target = fromSource(comparison.annual, "target");
+  const planned = fromSource(comparison.annual, "planned");
+  const shipments = Object.values(data.shipments || {});
+  const registered = loadReady ? {
+    units: sumCounts(shipments, "登録済み出荷予定"),
+    empty: "未登録",
+    note: `${shipments.length}日分の合計${dirty ? "・編集中（未保存の変更あり）" : "・保存済み"}`,
+  } : { units: null, empty: planLoadError ? "取得エラー" : "読込中", note: "" };
+  const actual = fromSource(comparison.actual);
+  for (const [id, metric] of Object.entries({ target, planned, registered, actual })) {
+    element(`comparison-${id}`).textContent = metric.units === null ? metric.empty || "未設定" : formatUnits(metric.units);
+    element(`comparison-${id}-note`).textContent = metric.units === null && metric.empty === "一部未入力"
+      ? `${metric.note}。基数未入力の行があるため合計は表示していません。` : metric.note;
+  }
+  const difference = (label, a, b) => a.units === null || b.units === null
+    ? `${label}：比較する数量が揃っていません。`
+    : `${label}：${a.units - b.units > 0 ? "+" : ""}${formatUnits(a.units - b.units)}`;
+  element("comparison-plan-gap").textContent = difference("作付計画 − 当初目標", planned, target);
+  element("comparison-shipping-gap").textContent = difference("登録済み出荷予定 − 出荷実績", registered, actual);
+  element("comparison-errors").textContent = Object.values(comparison)
+    .filter(source => source.state === "error").map(source => source.message).join("\n");
+  const now = new Date();
+  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  element("comparison-period").textContent = `${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月・出荷月で比較${ym === currentMonth ? "（月途中）" : ""}`;
+  const last = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5)), 0)).getUTCDate();
+  element("comparison-kpi-link").href = `/performance/kpi-month.html?from=${ym}-01&to=${ym}-${last}`;
+}
+
+async function refreshComparison() {
+  const generation = ++comparisonGeneration, month = ym;
+  comparison = { annual: { state: "loading" }, actual: { state: "loading" } };
+  element("refresh-comparison").disabled = true;
+  renderComparison();
+  await Promise.all([
+    ["annual", "年間計画", async () => monthlyPlanTotals(await loadJSON("/logs/schedule/annual/annual.json"), month)],
+    ["actual", "出荷実績", async () => monthlyShippingTotal(normalizeKeys(await loadCSV("/logs/weight/all.csv")), month)],
+  ].map(async ([key, label, request]) => {
+    let result;
+    try {
+      result = { state: "ready", value: await request() };
+    } catch (error) {
+      console.warn(`[work-plan] ${label} load failed`, error);
+      result = error.status === 404 ? { state: "missing" }
+        : { state: "error", message: `${label}を取得できません：${error.message}` };
+    }
+    if (generation !== comparisonGeneration || month !== ym) return;
+    comparison[key] = result;
+    renderComparison();
+  }));
+  if (generation === comparisonGeneration && month === ym) element("refresh-comparison").disabled = false;
+}
 
 function validateShipments(shipments) {
   if (!shipments || typeof shipments !== "object" || Array.isArray(shipments)) throw new Error("出荷予定の保存形式が不正です。");
@@ -52,6 +176,7 @@ function status(message, isError = false) {
 function setDirty() {
   dirty = true;
   status("未保存の変更があります");
+  renderComparison();
 }
 
 function currentYm() {
@@ -68,20 +193,28 @@ function shiftMonth(value, diff) {
 }
 
 async function load() {
+  const generation = ++loadGeneration, month = ym;
   status("読み込み中…");
   loadReady = false;
+  planLoadError = false;
   element("save").disabled = true;
   data = { month: ym, days: {}, shipments: {}, memo: "" };
+  refreshComparison();
   try {
-    const response = await fetch(`/data/work-plan/${ym}.json?ts=${Date.now()}`, { cache: "no-store" });
+    const response = await fetch(`/data/work-plan/${month}.json?ts=${Date.now()}`, { cache: "no-store" });
+    if (generation !== loadGeneration) return;
     if (response.ok) {
       const loaded = await response.json();
+      if (generation !== loadGeneration) return;
       validateShipments(loaded.shipments ?? {});
       data = { ...loaded, month: ym, days: loaded.days || {}, shipments: loaded.shipments ?? {}, memo: loaded.memo || "" };
     } else if (response.status !== 404) throw new Error(`月間計画を取得できません（${response.status}）。`);
     loadReady = true;
   } catch (error) {
+    if (generation !== loadGeneration) return;
     console.warn("work-plan load failed", error);
+    planLoadError = true;
+    renderComparison();
     element("calendar").innerHTML = "";
     status(`${error.message} 再読み込みしてください。既存データ保護のため保存できません。`, true);
     return;
@@ -139,6 +272,7 @@ function render() {
   }
   element("calendar").innerHTML =
     `<table class="wp-cal"><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table>`;
+  renderComparison();
 }
 
 // ───── 日の編集ダイアログ ─────
@@ -269,6 +403,7 @@ async function save() {
       headers: { "Content-Type": "application/json" } });
     if (!put.ok) throw new Error(`保存に失敗しました（${put.status}）`);
     dirty = false;
+    renderComparison();
     status("✅ 保存しました");
     await showSaveResult("月間作業計画を保存しました。");
   } catch (error) {
@@ -398,6 +533,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   element("next-month").addEventListener("click", () => switchMonth(1));
   element("save").addEventListener("click", save);
   element("import-plans").addEventListener("click", openImport);
+  element("refresh-comparison").addEventListener("click", refreshComparison);
   element("import-cancel").addEventListener("click", () => element("import-dialog").close());
   element("memo").addEventListener("input", setDirty);
   element("calendar").addEventListener("click", (event) => {

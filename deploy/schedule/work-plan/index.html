@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>月間作業計画 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
-  <link rel="stylesheet" href="./work-plan.css?v=20261105-notes-1">
+  <link rel="stylesheet" href="./work-plan.css?v=20261209-comparison-1">
   <link rel="stylesheet" href="/common/css/work-plan-form.css?v=20261105-task-2">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -24,6 +24,32 @@
       <span id="status" role="status" aria-live="polite"></span>
       <button id="import-plans" class="secondary-btn" type="button" hidden>📥 予定を取り込む</button>
       <button id="save" class="primary-btn wp-save" type="button" hidden>保存する</button>
+    </section>
+
+    <section class="card" aria-labelledby="comparison-title">
+      <div class="wp-comparison-heading">
+        <h2 class="wp-h2" id="comparison-title">出荷目標・計画・実績</h2>
+        <button id="refresh-comparison" class="secondary-btn" type="button">目標・実績を再読込</button>
+      </div>
+      <p class="wp-note" id="comparison-period"></p>
+      <dl class="wp-comparison">
+        <div><dt>当初出荷目標〈STEP1〉</dt><dd id="comparison-target">読込中</dd><dd class="wp-note" id="comparison-target-note"></dd></div>
+        <div><dt>作付計画〈STEP2〉</dt><dd id="comparison-planned">読込中</dd><dd class="wp-note" id="comparison-planned-note"></dd></div>
+        <div><dt>登録済み出荷予定</dt><dd id="comparison-registered">読込中</dd><dd class="wp-note" id="comparison-registered-note"></dd></div>
+        <div><dt>出荷実績〈記録分〉</dt><dd id="comparison-actual">読込中</dd><dd class="wp-note" id="comparison-actual-note"></dd></div>
+      </dl>
+      <div class="wp-comparison-gaps">
+        <p id="comparison-plan-gap"></p>
+        <p id="comparison-shipping-gap"></p>
+      </div>
+      <p class="wp-comparison-error" id="comparison-errors" role="status" aria-live="polite"></p>
+      <p class="wp-note">登録済み出荷予定は、このカレンダーに入力した契約出荷予定です。JAへの申込み完了を自動確認するものではありません。出荷実績は出荷記録の基数を出荷日で集計し、売上通知書の有無には左右されません。</p>
+      <p class="wp-note">未設定・未登録・記録なしは0基と区別します。差分は同じ月の総基数の比較であり、予定との個別照合や収穫不足の予測ではありません。当初計画は上書きせず、作況・最新の収穫見込みは今後別に扱います。</p>
+      <nav class="wp-comparison-links" aria-label="計画・実績の確認先">
+        <a href="/schedule/annual-list/annual-list.html">年間作付計画を見る</a>
+        <a href="/schedule/plan.html">播種・定植計画を見る</a>
+        <a id="comparison-kpi-link" href="/performance/harvest-kpi.html">収穫KPIで月の内訳を見る</a>
+      </nav>
     </section>
 
     <section class="card" id="memo-card">
@@ -69,7 +95,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="./work-plan.js?v=20261106-help-1"></script>
+  <script type="module" src="./work-plan.js?v=20261209-comparison-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>
