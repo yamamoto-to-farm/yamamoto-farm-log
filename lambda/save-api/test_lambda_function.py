@@ -179,6 +179,28 @@ class SaveApiTests(unittest.TestCase):
         self.assertEqual(result["statusCode"], 200)
         self.assertEqual(set(json.loads(self.s3.objects[app.OUTLOOK_KEY])["lots"]), {"lot-A", "lot-B"})
 
+    def test_outlook_total_reference_is_saved_and_monthly_overallocation_is_rejected(self):
+        self.cognito.groups = ["family"]
+        body = self.outlook_request()
+        for invalid in (-1, True, 1.5, "40", 9007199254740992, 19):
+            body["outlook"]["estimatedTotalUnits"] = invalid
+            self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 400)
+        self.assertNotIn(app.OUTLOOK_KEY, self.s3.objects)
+        body["outlook"]["estimatedTotalUnits"] = 40
+        result = self.invoke("POST /save-json", body)
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(json.loads(result["body"])["outlook"]["estimatedTotalUnits"], 40)
+        self.assertEqual(json.loads(self.s3.objects[app.OUTLOOK_KEY])["lots"]["lot-A"]["estimatedTotalUnits"], 40)
+        before = self.s3.objects[app.OUTLOOK_KEY]
+        body["revision"] = 1
+        body["outlook"]["months"][1]["remainingUnits"] = 21
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 400)
+        self.assertEqual(self.s3.objects[app.OUTLOOK_KEY], before)
+        body["outlook"]["estimatedTotalUnits"] = 0
+        for row in body["outlook"]["months"]:
+            row["remainingUnits"] = 0
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 200)
+
 
 if __name__ == "__main__":
     unittest.main()

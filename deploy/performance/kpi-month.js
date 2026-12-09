@@ -1,7 +1,7 @@
 import { loadJSON } from "/common/json.js?v=1.1";
 import { loadCSV } from "/common/csv.js?v=1.1";
 import { safeFileName } from "/common/utils.js?v=1.1";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-2";
+import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-3";
 import { showInfoModal } from "/common/showInfoModal.js?v=1";
 import { calcAreaTanFromSummaryPlanting } from "./kpi-utils.js?v=20261001-1";
 import { analyzeSales, groupDailyEntries, validateLotRefs } from "/sales/sales-logic.js?v=20261125-1";

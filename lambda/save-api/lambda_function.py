@@ -190,6 +190,12 @@ def save_planting_outlook(data):
         seen.add(month)
     if status not in {"unconfirmed", "finished"} and not months:
         raise RequestError(400, "月別見込みを1行以上登録してください。")
+    total = record.get("estimatedTotalUnits")
+    if total is not None:
+        if type(total) is not int or not 0 <= total <= 9007199254740991:
+            raise RequestError(400, "全体の見込み基数が不正です。")
+        if sum(row.get("remainingUnits") or 0 for row in months) > total:
+            raise RequestError(400, "月別基数の合計が全体の見込み基数を超えています。")
     for _ in range(3):
         try:
             old = S3.get_object(Bucket=BUCKET, Key=OUTLOOK_KEY)
@@ -216,6 +222,8 @@ def save_planting_outlook(data):
             "revision": expected + 1,
             "updatedAt": datetime.now(timezone.utc).isoformat(),
         }
+        if total is not None:
+            saved["estimatedTotalUnits"] = total
         document["lots"][ref] = saved
         try:
             S3.put_object(Bucket=BUCKET, Key=OUTLOOK_KEY, Body=json.dumps(document, ensure_ascii=False).encode("utf-8"),

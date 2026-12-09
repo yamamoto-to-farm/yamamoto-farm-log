@@ -9,7 +9,9 @@
 .planting-outlook-form input, .planting-outlook-form select, .planting-outlook-form textarea { font: inherit; max-width: 100%; box-sizing: border-box; }
 .planting-outlook-form textarea { width: 100%; min-height: 80px; }
 .planting-outlook-month { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; border: 1px solid #d5dad8; padding: 8px; margin: 10px 0; }
-.planting-outlook-month label, .planting-outlook-units { flex: 1 1 110px; min-width: 0; margin: 0; font-size: 13px; }
+.planting-outlook-month label { flex: 1 1 110px; min-width: 0; margin: 0; font-size: 13px; }
+.planting-outlook-month label:has(.outlook-units) { flex-basis: 210px; }
+.outlook-allocation { display: block; margin-top: 4px; font-size: 12px; }
 .planting-outlook-month input, .planting-outlook-month select { display: block; width: 100%; min-height: 36px; }
 .planting-outlook-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .planting-outlook-note { font-size: .85rem; color: #536574; line-height: 1.6; }

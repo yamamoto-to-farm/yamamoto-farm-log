@@ -2,8 +2,8 @@
 // list.js（一覧ページのモード管理）
 // ===============================
 
-import { renderPlantingList } from "./plantingList.js?v=20261209-outlook-2";
-import { renderSeedList } from "./seedList.js?v=20261209-outlook-2";
+import { renderPlantingList } from "./plantingList.js?v=20261209-outlook-3";
+import { renderSeedList } from "./seedList.js?v=20261209-outlook-3";
 import { setFilterData } from "/common/filter.js";
 import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
 

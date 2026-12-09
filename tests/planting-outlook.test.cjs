@@ -81,6 +81,25 @@ test("plant-count assistance rounds down with a remainder and rejects invalid co
   }
 });
 
+test("monthly allocations deduct earlier rows, distinguish blanks, and flag totals over the reference", () => {
+  const context = setup();
+  const allocation = context.outlookAllocation(40, [10, 20, null, 0]);
+  assert.deepEqual(Array.from(allocation.rows, row => row.remaining), [30, 10, 10, 10]);
+  assert.equal(allocation.rows[2].units, null);
+  assert.equal(allocation.remaining, 10);
+  assert.equal(allocation.overrun, false);
+  assert.equal(context.outlookAllocation(40, [25, 20]).remaining, -5);
+  assert.equal(context.outlookAllocation(40, [25, 20]).overrun, true);
+  assert.equal(context.outlookAllocation(40, [25]).remaining, 15);
+  assert.equal(context.outlookAllocation(null, [10]).remaining, null);
+  assert.equal(context.outlookAllocation(0, [0]).remaining, 0);
+  assert.throws(() => context.validateOutlook(record({ estimatedTotalUnits: 19 })), /全体の見込み基数を超え/);
+  assert.equal(context.validateOutlook(record({ estimatedTotalUnits: 20 })).estimatedTotalUnits, 20);
+  for (const invalid of [-1, true, "40", 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => context.validateOutlook(record({ estimatedTotalUnits: invalid })), /全体の見込み基数/);
+  }
+});
+
 test("outlook validation rejects ambiguous months, future or invalid dates, noninteger units and unfinished zeroing", () => {
   const context = setup();
   for (const invalid of [
@@ -116,6 +135,8 @@ test("only missing outlook files are new documents; malformed files and save con
   await assert.rejects(context.savePlantingOutlook("A", original, 1), /権限/);
   context.saveApiRequest = async () => ({ ok: true, json: async () => ({ ok: true }) });
   await assert.rejects(context.savePlantingOutlook("A", original, 1));
+  context.saveApiRequest = async () => ({ ok: true, json: async () => ({ ok: true, outlook: record({ revision: 2 }) }) });
+  await assert.rejects(context.savePlantingOutlook("A", record({ estimatedTotalUnits: 40 }), 1), /全体の見込み基数の保存を確認できません/);
   context.window.currentRole = "worker";
   await assert.rejects(context.savePlantingOutlook("A", original, 1), /権限/);
 });
@@ -184,7 +205,7 @@ test("shared planting modal retains the month's filter and updated outlook on re
   assert.match(nodes["planting-plan-error"].textContent, /出荷記録を取得できません/);
 });
 
-test("calculator previews adjusted monthly plants and applies only on confirmation; cancel keeps inputs", () => {
+test("calculator uses planted quantity for the overall reference and applies only on confirmation", () => {
   const context = setup(), controls = {};
   const control = () => ({ value: "", disabled: false, textContent: "", focus() {} });
   let closed, dialog, applied, focused = false;
@@ -200,18 +221,16 @@ test("calculator previews adjusted monthly plants and applies only on confirmati
   };
   vm.runInContext(strip(read("common/planting-detail.js")), context);
   const open = () => context.showOutlookCalculator({
-    planting: { quantity: "5056" }, month: "2026-12", checkedDate: "2026-12-09", trigger,
+    planting: { quantity: "5056" }, trigger,
     onApply: units => { applied = units; },
   });
   open();
-  assert.match(dialog.innerHTML, /value="5056"/);
-  assert.match(dialog.innerHTML, /2026-12.*2026-12-09/);
-  controls["#outlook-calc-plants"] = control();
-  controls["#outlook-calc-plants"].value = "3010";
+  assert.match(dialog.innerHTML, /定植株数：5056/);
+  assert.doesNotMatch(dialog.innerHTML, /id="outlook-calc-plants"/);
   controls["#outlook-calc-per-unit"].value = "120";
   dialog.oninput();
   assert.equal(dialog.open, true);
-  assert.match(controls["#outlook-calc-result"].textContent, /25基.*10株/);
+  assert.match(controls["#outlook-calc-result"].textContent, /42基.*16株/);
   assert.equal(applied, undefined);
   controls["#outlook-calc-cancel"].onclick();
   assert.equal(applied, undefined);
@@ -227,7 +246,7 @@ test("calculator previews adjusted monthly plants and applies only on confirmati
   }
   controls["#outlook-calc-per-unit"].value = "120";
   controls["#outlook-calc-apply"].onclick();
-  assert.equal(applied, 25);
+  assert.equal(applied, 42);
   assert.equal(dialog.open, false);
 });
 
@@ -246,7 +265,8 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
     getElementById: id => id === "planting-outlook-editor" ? editor : undefined,
     createElement: () => {
       const inputs = {};
-      const row = { innerHTML: "", querySelector: selector => inputs[selector] ||= control() };
+      const row = { innerHTML: "", querySelector: selector => inputs[selector] ||= control(),
+        remove() { monthRows.splice(monthRows.indexOf(this), 1); } };
       return row;
     },
     head: { appendChild() {} },
@@ -263,14 +283,33 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
   context.showOutlookCalculator = options => { calculator = options; };
   row.querySelector(".outlook-month").value = "2026-12";
   row.querySelector(".outlook-week").value = "3";
+  row.querySelector(".outlook-units").value = "17";
   editor.querySelector("#outlook-status").value = "good";
   editor.querySelector("#outlook-date").value = "2026-12-09";
   editor.querySelector("#outlook-memo").value = "  revised crop  ";
-  row.querySelector(".outlook-calculate").onclick();
-  assert.equal(calculator.month, "2026-12");
-  assert.equal(calculator.checkedDate, "2026-12-09");
-  calculator.onApply(17);
+  controls["#outlook-calculate"].onclick();
+  calculator.onApply(40);
   assert.equal(row.querySelector(".outlook-units").value, "17");
+  assert.equal(controls["#outlook-total"].textContent, "計算結果：40基");
+  assert.match(row.querySelector(".outlook-allocation").textContent, /17基／全体40基.*残り23基/);
+  controls["#outlook-add-month"].onclick();
+  const january = controls["#outlook-months"].children[1];
+  assert.match(january.innerHTML, /value="2027-01"/);
+  monthRows.push(january);
+  january.querySelector(".outlook-month").value = "2027-01";
+  january.querySelector(".outlook-units").value = "20";
+  editor.oninput();
+  assert.match(january.querySelector(".outlook-allocation").textContent, /20基／全体40基.*残り3基/);
+  row.querySelector(".outlook-units").value = "25";
+  editor.oninput();
+  assert.match(january.querySelector(".outlook-allocation").textContent, /残り-5基/);
+  assert.match(controls["#outlook-allocation-error"].textContent, /全体の見込み基数を超え/);
+  assert.equal(controls["#outlook-save"].disabled, true);
+  january.querySelector(".outlook-remove").onclick();
+  assert.equal(controls["#outlook-save"].disabled, false);
+  assert.match(row.querySelector(".outlook-allocation").textContent, /残り15基/);
+  row.querySelector(".outlook-units").value = "17";
+  editor.oninput();
   assert.equal(modalOptions.beforeClose(), false);
   context.saveApiRequest = async () => ({ ok: false, status: 409, json: async () => ({ error: "別の更新があります" }) });
   await controls["#outlook-save"].onclick();
@@ -282,6 +321,7 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
     calls++;
     assert.equal(body.revision, 1);
     assert.equal(body.outlook.memo, "revised crop");
+    assert.equal(body.outlook.estimatedTotalUnits, 40);
     return new Promise(resolve => { pending = () => resolve({
       ok: true, json: async () => ({ ok: true, outlook: record({ ...body.outlook, revision: 2 }) }),
     }); });
@@ -295,6 +335,7 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
   await save;
   assert.equal(savedToParent.revision, 2);
   assert.equal(savedToParent.months[0].remainingUnits, 17);
+  assert.equal(savedToParent.estimatedTotalUnits, 40);
   assert.equal(controls["#outlook-save-status"].textContent, "保存しました。");
   assert.equal(controls["#outlook-fields"].disabled, false);
   assert.equal(modalOptions.beforeClose(), true);

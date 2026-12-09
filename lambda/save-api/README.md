@@ -25,6 +25,15 @@ Months must be unique and not before the check month. The check date must be a
 valid date no later than today in Japan. Status is `unconfirmed`, `good`,
 `delayed`, `disease` or `finished`; finished rows must have zero units.
 The server validates at most 24 monthly rows and a 1000-character memo.
+An optional `estimatedTotalUnits` is the overall reference calculated from the
+planted quantity. It must be a nonnegative safe integer; the sum of confirmed
+monthly units must not exceed it. Null/missing leaves legacy records
+unbudgeted. The value is persisted and returned with the lot so allocation
+balances survive reloads. It does not automatically subtract past shipments or
+discarded plants; monthly remaining units must reflect those separately.
+Deploy this updated Lambda before publishing the allocation editor. The older
+outlook Lambda omits this field; the browser treats that response as an
+unconfirmed total save and prompts a reload/API update.
 
 The document is `{schemaVersion: 1, lots: {plantingRef: record}}`. The server
 merges only that lot, assigns its next revision and UTC `updatedAt`, and returns

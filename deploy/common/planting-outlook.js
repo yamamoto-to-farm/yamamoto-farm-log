@@ -16,6 +16,18 @@ export function calculateOutlookUnits(plants, plantsPerUnit) {
   return { units: Math.floor(plants / plantsPerUnit), extraPlants: plants % plantsPerUnit };
 }
 
+export function outlookAllocation(total, units) {
+  if (total !== null && (!Number.isSafeInteger(total) || total < 0)) throw new Error("全体の見込み基数が不正です。");
+  let used = 0;
+  const rows = units.map(value => {
+    if (value !== null && (!Number.isSafeInteger(value) || value < 0)) throw new Error("月別の基数は0以上の整数、または空欄で入力してください。");
+    used += value ?? 0;
+    if (!Number.isSafeInteger(used)) throw new Error("月別基数の合計が大きすぎます。");
+    return { units: value, remaining: total === null ? null : total - used };
+  });
+  return { rows, remaining: total === null ? null : total - used, overrun: total !== null && used > total };
+}
+
 export function validateOutlook(record) {
   const date = record?.checkedDate;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || Number.isNaN(Date.parse(`${date}T00:00:00Z`))
@@ -35,6 +47,9 @@ export function validateOutlook(record) {
     seen.add(row.month);
   }
   if (!["unconfirmed", "finished"].includes(record.status) && !record.months.length) throw new Error("月別見込みを1行以上登録してください。");
+  if (outlookAllocation(record.estimatedTotalUnits ?? null, record.months.map(row => row.remainingUnits)).overrun) {
+    throw new Error("月別基数の合計が全体の見込み基数を超えています。");
+  }
   return record;
 }
 
@@ -65,6 +80,9 @@ export async function savePlantingOutlook(plantingRef, record, revision) {
   const result = await response.json();
   if (!response.ok || result.ok !== true) throw new Error(result.error || `作況の保存に失敗しました（${response.status}）。`);
   validateOutlook(result.outlook);
+  if (record.estimatedTotalUnits != null && result.outlook.estimatedTotalUnits !== record.estimatedTotalUnits) {
+    throw new Error("全体の見込み基数の保存を確認できません。保存APIの更新と、再読込で保存状態を確認してください。");
+  }
   if (result.outlook.revision !== revision + 1) throw new Error("保存応答を確認できません。再読込して保存状態を確認してください。");
   return result.outlook;
 }
@@ -111,6 +129,6 @@ export function ensureOutlookStyles() {
   const link = document.createElement("link");
   link.id = "planting-outlook-styles";
   link.rel = "stylesheet";
-  link.href = "/common/css/planting-outlook.css?v=20261209-2";
+  link.href = "/common/css/planting-outlook.css?v=20261209-3";
   document.head.appendChild(link);
 }
