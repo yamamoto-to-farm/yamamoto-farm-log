@@ -1,8 +1,12 @@
-.sales-trends { display: grid; gap: 8px; }
-.sales-trend { display: grid; grid-template-columns: minmax(130px, 2fr) minmax(80px, 3fr) minmax(80px, 1fr); gap: 8px; align-items: center; }
-.sales-bar { height: 12px; background: #dce8e3; border-radius: 6px; overflow: hidden; }
-.sales-bar span { display: block; height: 100%; background: #398651; }
-.sales-unit-bar span { background: #3279af; }
+.sales-trends { max-width: 100%; overflow-x: auto; }
+.sales-trend-svg { display: block; min-width: 100%; }
+.sales-trend-grid { stroke: #dce4e8; stroke-width: 1; }
+.sales-trend-label { fill: #465774; font-size: 12px; }
+.sales-trend-amount { fill: #1d3545; font-size: 13px; font-weight: 600; }
+.sales-trend-item:hover rect, .sales-trend-item:focus rect { stroke: #1d3545; stroke-width: 2; }
+.sales-trend-legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 8px; }
+.sales-trend-legend > span { display: inline-flex; align-items: center; gap: 8px; overflow-wrap: anywhere; min-width: 0; }
+.sales-trend-swatch { width: 14px; height: 14px; flex: 0 0 14px; border-radius: 2px; }
 .sales-detail { background: #f7faf8; }
 .sales-detail table { width: 100%; }
 .sales-detail td { min-width: 90px; }

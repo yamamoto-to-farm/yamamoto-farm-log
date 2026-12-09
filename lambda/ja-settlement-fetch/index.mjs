@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { S3Client, PutObjectCommand, GetObjectCommand, ListObjectsV2Command } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { SecretsManagerClient, GetSecretValueCommand } from "@aws-sdk/client-secrets-manager";
-import { capture, discover } from "./browser.mjs";
+import { capture, discover, SettlementBrowserError } from "./browser.mjs";
 
 const clientId = "mg1q2dnn576jln28m5sja6eaf";
 const issuer = "https://cognito-idp.ap-northeast-1.amazonaws.com/ap-northeast-1_OFiPcQjkC";
@@ -159,8 +159,12 @@ export function createHandler({ s3, secrets, captureReport, discoverReports, buc
         throw error;
       }
       return response(200, { status: "saved", date: report.date, number: report.number, pages: report.pages });
-    } catch {
-      console.error(`Settlement capture failed at ${stage}.`);
+    } catch (error) {
+      if (error instanceof SettlementBrowserError) {
+        console.error(`Settlement capture failed at ${stage}.`, { step: error.step, reason: error.reason });
+      } else {
+        console.error(`Settlement capture failed at ${stage}.`);
+      }
       return response(502, { message: "通知書を取得できませんでした。設定・ログイン情報・JA画面を確認してください。", stage });
     }
   };
