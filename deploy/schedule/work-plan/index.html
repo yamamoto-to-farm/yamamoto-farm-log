@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>月間作業計画 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
-  <link rel="stylesheet" href="./work-plan.css?v=20261209-comparison-1">
+  <link rel="stylesheet" href="./work-plan.css?v=20261209-outlook-1">
   <link rel="stylesheet" href="/common/css/work-plan-form.css?v=20261105-task-2">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -37,6 +37,9 @@
         <div><dt>作付計画〈STEP2〉</dt><dd id="comparison-planned">読込中</dd><dd class="wp-note" id="comparison-planned-note"></dd></div>
         <div><dt>登録済み出荷予定</dt><dd id="comparison-registered">読込中</dd><dd class="wp-note" id="comparison-registered-note"></dd></div>
         <div><dt>出荷実績〈記録分〉</dt><dd id="comparison-actual">読込中</dd><dd class="wp-note" id="comparison-actual-note"></dd></div>
+        <div><dt>今後の残り出荷見込み</dt><dd id="comparison-remaining">読込中</dd><dd class="wp-note" id="comparison-remaining-note"></dd></div>
+        <div><dt>月間着地見込み</dt><dd id="comparison-landing">読込中</dd><dd class="wp-note" id="comparison-landing-note"></dd></div>
+        <div><dt>出荷予定との差〈見込み〉</dt><dd id="comparison-forecast-gap">読込中</dd><dd class="wp-note" id="comparison-forecast-gap-note"></dd></div>
       </dl>
       <div class="wp-comparison-gaps">
         <p id="comparison-plan-gap"></p>
@@ -46,9 +49,11 @@
       <details class="wp-note wp-comparison-help">
         <summary>集計の見方・注意点</summary>
         <p>登録済み出荷予定は、このカレンダーに入力した契約出荷予定です。JAへの申込み完了を自動確認するものではありません。出荷実績は出荷記録の基数を出荷日で集計し、売上通知書の有無には左右されません。</p>
-        <p>未設定・未登録・記録なしは0基と区別します。差分は同じ月の総基数の比較であり、予定との個別照合や収穫不足の予測ではありません。当初計画は上書きせず、作況・最新の収穫見込みは今後別に扱います。</p>
+        <p>未設定・未登録・記録なしは0基と区別します。「作付計画 − 当初目標」「登録済み出荷予定 − 出荷実績」は月の総基数の差です。着地見込みは出荷実績と現場で確認した残り基数の合計で、対象作付けの未確認や見込み超過がある間は未確定です。</p>
+        <p>作況は当初計画とは別に保存します。月を移した見込みも一覧に表示します。確認日より後の同じ作付けの出荷基数を残りから差し引きます。確認日当日の出荷は確認時に反映してください。作況は最新値のみ保持し、過去時点の見込み履歴ではありません。</p>
       </details>
       <nav class="wp-comparison-links" aria-label="計画・実績の確認先">
+        <button id="open-monthly-plantings" class="secondary-btn" type="button">この月の作付け・作況を確認</button>
         <a href="/schedule/annual-list/annual-list.html">年間作付計画を見る</a>
         <a href="/schedule/plan.html">播種・定植計画を見る</a>
         <a id="comparison-kpi-link" href="/performance/harvest-kpi.html">収穫KPIで月の内訳を見る</a>
@@ -98,7 +103,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="./work-plan.js?v=20261209-comparison-1"></script>
+  <script type="module" src="./work-plan.js?v=20261209-outlook-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

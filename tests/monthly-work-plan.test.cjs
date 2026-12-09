@@ -18,6 +18,8 @@ function setup() {
   const context = vm.createContext({
     console: { warn() {}, error() {} }, window: { addEventListener() {} }, URLSearchParams,
     loadJSON: async () => ({}), loadCSV: async () => [], normalizeKeys: rows => rows,
+    loadPlantingOutlooks: async () => ({ schemaVersion: 1, lots: {} }),
+    monthlyOutlookTotal: () => ({ units: 0, count: 0, unknown: 0, overrun: 0 }),
     document: { getElementById: el }, showSaveResult: async message => { context.result = message; },
     saveApiRequest: async (path, body) => context.fetch(path, {
       method: "POST", body: JSON.stringify(body)
@@ -413,7 +415,7 @@ test("late comparison requests cannot replace a different month's results", asyn
   const { context, el } = setup();
   const annualRequests = [], weightRequests = [];
   context.loadJSON = () => new Promise(resolve => annualRequests.push(resolve));
-  context.loadCSV = () => new Promise(resolve => weightRequests.push(resolve));
+  context.loadCSV = path => path.includes("/weight/") ? new Promise(resolve => weightRequests.push(resolve)) : Promise.resolve([]);
   const older = context.refreshComparison();
   vm.runInContext('ym="2027-01";', context);
   const newer = context.refreshComparison();
@@ -456,4 +458,29 @@ test("a late monthly-plan response cannot overwrite the next month's calendar or
   assert.equal(el("memo").value, "January");
   assert.equal(el("comparison-registered").textContent, "30基");
   assert.match(el("month-title").textContent, /2027年1月/);
+});
+
+test("landing forecasts require full confirmed coverage, add actuals only once, and surface shortfalls", async () => {
+  const { context, el } = setup();
+  vm.runInContext('data.shipments={"2026-12-16":450};', context);
+  context.loadCSV = async path => path.includes("/weight/") ? [{ shippingDate: "2026-12-01", bins: "200" }] : [];
+  context.monthlyOutlookTotal = () => ({ units: 20, count: 1, unknown: 0, overrun: 0 });
+  await context.refreshComparison();
+  assert.equal(el("comparison-landing").textContent, "220基");
+  assert.equal(el("comparison-forecast-gap").textContent, "-230基");
+  assert.match(el("comparison-forecast-gap-note").textContent, /不足見込み/);
+  context.monthlyOutlookTotal = () => ({ units: 0, count: 1, unknown: 1, overrun: 0 });
+  await context.refreshComparison();
+  assert.equal(el("comparison-remaining").textContent, "未確認");
+  assert.equal(el("comparison-landing").textContent, "未確定");
+  context.monthlyOutlookTotal = () => ({ units: 0, count: 1, unknown: 0, overrun: 1 });
+  await context.refreshComparison();
+  assert.equal(el("comparison-landing").textContent, "未確定");
+  assert.match(el("comparison-remaining-note").textContent, /要再確認/);
+  context.monthlyOutlookTotal = () => ({ units: 20, count: 1, unknown: 0, overrun: 0 });
+  context.loadCSV = async () => [];
+  await context.refreshComparison();
+  assert.equal(el("comparison-actual").textContent, "記録なし");
+  assert.equal(el("comparison-landing").textContent, "20基");
+  assert.match(el("comparison-landing-note").textContent, /未記録.*残り見込みのみ/);
 });

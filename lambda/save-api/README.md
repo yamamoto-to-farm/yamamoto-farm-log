@@ -13,6 +13,39 @@ The existing application rewrites whole work-log files. Consequently, an
 authorized worker can still alter work-log content; this API does not enforce
 per-record ownership or make audit logs tamper-proof.
 
+## Planting outlooks
+
+Family/admin requests to `POST /save-json` with
+`path: "logs/schedule/planting-outlook/all.json"` use a dedicated merge operation.
+Send `plantingRef`, the last loaded `revision` (0 for a new lot), and `outlook`;
+do not send a whole-file `content`. The outlook contains `status`, `checkedDate`,
+`memo` and `months: [{month: "YYYY-MM", week: null, remainingUnits: null}]`.
+Week is null or 1–5. Units are null (unconfirmed) or a nonnegative safe integer.
+Months must be unique and not before the check month. The check date must be a
+valid date no later than today in Japan. Status is `unconfirmed`, `good`,
+`delayed`, `disease` or `finished`; finished rows must have zero units.
+The server validates at most 24 monthly rows and a 1000-character memo.
+
+The document is `{schemaVersion: 1, lots: {plantingRef: record}}`. The server
+merges only that lot, assigns its next revision and UTC `updatedAt`, and returns
+`{ok: true, outlook: record}`. Other lots are retained. A stale lot revision
+returns 409; an S3 ETag conflict is retried up to three times before returning
+409. Invalid existing documents are not overwritten. Generic presigned writes
+to this key are rejected. The original planting CSV and shipment CSV are never
+updated by this operation.
+
+Units represent the remaining quantity after shipments through the check date;
+the browser subtracts subsequent shipments of the same lot and month. Only the
+latest outlook is retained, not a historical snapshot series. The JSON uses the
+existing public planning-data category: never include private personal or
+contract-price information.
+
+Deploy this Lambda **before** publishing the outlook modules and updated pages.
+The existing API routes and `logs/*` Get/Put plus ListBucket permissions suffice.
+The older Lambda rejects the new request rather than accepting a whole-file
+overwrite. Test with `python -m unittest discover -s lambda\save-api -p
+test_lambda_function.py` and the frontend outlook/planner tests.
+
 ## Deployment status and prerequisites
 
 Deploy the stack using `template.yaml` and set `deploy/common/save/config.js`

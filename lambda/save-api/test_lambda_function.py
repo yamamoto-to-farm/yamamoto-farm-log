@@ -21,15 +21,21 @@ class FakeCognito:
 class FakeS3:
     def __init__(self):
         self.objects = {}
+        self.versions = {}
 
     def put_object(self, **kwargs):
+        key = kwargs["Key"]
+        if (kwargs.get("IfNoneMatch") == "*" and key in self.objects
+                or "IfMatch" in kwargs and kwargs["IfMatch"] != f'"{self.versions.get(key, 1)}"'):
+            raise app.ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
         self.objects[kwargs["Key"]] = kwargs["Body"]
+        self.versions[key] = self.versions.get(key, 0) + 1
 
     def get_object(self, **kwargs):
         key = kwargs["Key"]
         if key not in self.objects:
             raise app.ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject")
-        return {"Body": io.BytesIO(self.objects[key]), "ETag": '"1"'}
+        return {"Body": io.BytesIO(self.objects[key]), "ETag": f'"{self.versions.get(key, 1)}"'}
 
     def generate_presigned_url(self, operation, Params, ExpiresIn):
         return "signed-url"
@@ -94,6 +100,84 @@ class SaveApiTests(unittest.TestCase):
             self.assertEqual(self.invoke("POST /append", {"type": "planting", "line": line})["statusCode"], 200)
         self.assertEqual(self.s3.objects["logs/planting/all.csv"], b"first\nsecond")
         self.assertEqual(self.invoke("POST /append", {"type": "../data", "line": "x"})["statusCode"], 400)
+
+    def outlook_request(self, ref="lot-A", revision=0):
+        return {"path": app.OUTLOOK_KEY, "plantingRef": ref, "revision": revision, "outlook": {
+            "checkedDate": "2026-01-01", "status": "good", "memo": "crop note",
+            "months": [{"month": "2026-12", "week": 3, "remainingUnits": 20},
+                       {"month": "2027-01", "week": None, "remainingUnits": None}],
+        }}
+
+    def test_outlooks_require_family_role_and_use_a_dedicated_versioned_save(self):
+        body = self.outlook_request()
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 403)
+        self.cognito.groups = ["family"]
+        result = self.invoke("POST /save-json", body)
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(json.loads(result["body"])["outlook"]["revision"], 1)
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 409)
+        self.assertEqual(self.invoke("POST /presign", {
+            "key": app.OUTLOOK_KEY, "contentType": "application/json",
+        })["statusCode"], 403)
+        self.assertEqual(self.invoke("POST /save-json", {
+            "path": app.OUTLOOK_KEY, "content": "{}",
+        })["statusCode"], 400)
+        self.assertEqual(list(self.s3.objects), [app.OUTLOOK_KEY])
+
+    def test_outlook_save_merges_other_lots_and_preserves_null_and_zero(self):
+        self.cognito.groups = ["admin"]
+        self.assertEqual(self.invoke("POST /save-json", self.outlook_request())["statusCode"], 200)
+        body = self.outlook_request("lot-B")
+        body["outlook"]["months"][0]["remainingUnits"] = 0
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 200)
+        document = json.loads(self.s3.objects[app.OUTLOOK_KEY])
+        self.assertEqual(document["lots"]["lot-A"]["months"][0]["remainingUnits"], 20)
+        self.assertEqual(document["lots"]["lot-B"]["months"][0]["remainingUnits"], 0)
+        self.assertIsNone(document["lots"]["lot-B"]["months"][1]["remainingUnits"])
+
+    def test_outlook_validation_and_corrupt_file_never_overwrite_data(self):
+        self.cognito.groups = ["family"]
+        for field, value in (("checkedDate", "2026-02-30"), ("checkedDate", "9999-12-31"),
+                             ("status", "invalid"), ("memo", "a" * 1001)):
+            body = self.outlook_request()
+            body["outlook"][field] = value
+            self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 400)
+        for value in (-1, True, 1.5, "12", 9007199254740992):
+            body = self.outlook_request()
+            body["outlook"]["months"][0]["remainingUnits"] = value
+            self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 400)
+        body = self.outlook_request()
+        body["outlook"]["months"].append(body["outlook"]["months"][0].copy())
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 400)
+        body = self.outlook_request()
+        body["outlook"]["status"] = "finished"
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 400)
+        body["outlook"]["months"] = []
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 200)
+        body = self.outlook_request("lot-B")
+        body["outlook"]["memo"] = "\U0001f331" * 501
+        self.assertEqual(self.invoke("POST /save-json", body)["statusCode"], 400)
+        self.s3.objects[app.OUTLOOK_KEY] = b'{"wrong":"shape"}'
+        self.assertEqual(self.invoke("POST /save-json", self.outlook_request())["statusCode"], 500)
+        self.assertEqual(self.s3.objects[app.OUTLOOK_KEY], b'{"wrong":"shape"}')
+
+    def test_outlook_conditional_retry_keeps_a_concurrently_saved_other_lot(self):
+        self.cognito.groups = ["family"]
+        original_put = self.s3.put_object
+        first = True
+
+        def concurrent_put(**kwargs):
+            nonlocal first
+            if first:
+                first = False
+                other = self.outlook_request("lot-B")
+                app.save_planting_outlook(other)
+            return original_put(**kwargs)
+
+        with patch.object(self.s3, "put_object", side_effect=concurrent_put):
+            result = self.invoke("POST /save-json", self.outlook_request())
+        self.assertEqual(result["statusCode"], 200)
+        self.assertEqual(set(json.loads(self.s3.objects[app.OUTLOOK_KEY])["lots"]), {"lot-A", "lot-B"})
 
 
 if __name__ == "__main__":

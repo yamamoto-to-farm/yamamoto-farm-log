@@ -5,8 +5,9 @@
 
 import { loadCSV, normalizeKeys } from "/common/csv.js";
 import { loadJSON } from "/common/json.js";
-import { safeFileName, printInline } from "/common/utils.js?v=20260930-1";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20260930-1";
+import { safeFileName } from "/common/utils.js?v=20260930-1";
+import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261209-1";
+import { escapeOutlookHtml } from "/common/planting-outlook.js?v=20261209-1";
 import { showInfoModal } from "/common/showInfoModal.js?v=1";
 import { renderYearBlock, renderKpiTable } from "./kpi-render.js?v=20261125-1";
 import { salesApi } from "/sales/sales-api.js?v=20261125-1";
@@ -245,7 +246,10 @@ export async function renderKpiPage(filters = null) {
       cell.addEventListener("click", () => {
         const yearValue = Number(cell.dataset.year);
         const month = Number(cell.dataset.month);
-        openPlanRefModal(yearValue, month, refList, plantingRows, seedRows);
+        openPlanRefModal(yearValue, month, refList, plantingRows, seedRows, weightRows).catch(error => {
+          console.error("[kpi] planting list failed", error);
+          showInfoModal("作付け一覧を表示できません", `<p>${escapeOutlookHtml(error.message)}</p>`);
+        });
       });
     });
   }
@@ -394,109 +398,12 @@ async function renderKpiForYear(year, refList, plantingRows, seedRows, weightRow
   return renderKpiTable(mergedPlan.goalArea, planArea, areaMonthly, actuals, mergedPlan.targets, year, mergedPlan.planSources, sales);
 }
 
-function openPlanRefModal(year, month, refList, plantingRows, seedRows) {
-  const ym = `${year}-${String(month + 1).padStart(2, "0")}`;
-  const allowedVarieties = new Set(refList.map(item => item.variety).filter(Boolean));
-  const rows = plantingRows
-    .filter(row => row.harvestPlanYM === ym)
-    .filter(row => !allowedVarieties.size || allowedVarieties.has(row.variety))
-    .map(row => {
-      const seedRefs = String(row.seedRef || "").split(/[\/,]/).map(ref => ref.trim()).filter(Boolean);
-      const seedDates = [...new Set(seedRefs
-        .map(ref => seedRows.find(seed => String(seed.seedRef || "").replace(/\s+/g, "") === ref.replace(/\s+/g, ""))?.seedDate)
-        .filter(Boolean))];
-      return { ...row, seedDates, areaTan: calcAreaTanFromPlantingRow(row) };
-    });
-  const totalArea = rows.reduce((sum, row) => sum + row.areaTan, 0);
-
-  const container = document.getElementById("modal-container");
-  container.style.display = "block";
-
-  container.innerHTML = `
-    <div class="modal-bg" id="modal-bg">
-      <div class="modal kpi-planting-modal">
-        <div class="modal-close" id="modal-close">×</div>
-        <div id="kpi-planting-print-root">
-          <h3>${ym} 収穫予定の定植記録（${rows.length} 件）</h3>
-
-        ${rows.length ? `
-          <div class="kpi-planting-modal-content">
-            <table class="kpi-planting-table" style="margin-top:12px;">
-              <thead>
-                <tr>
-                  <th>定植日</th>
-                  <th>圃場</th>
-                  <th>品種</th>
-                  <th>播種日</th>
-                  <th>株数</th>
-                  <th>面積(反)</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${rows.map(row => `
-                  <tr>
-                    <td><span role="button" tabindex="0" class="kpi-planting-date" data-planting-ref="${escapeHtml(row.plantingRef || "")}">${escapeHtml(row.plantDate || "-")}</span></td>
-                    <td><a href="/fields/index.html?field=${encodeURIComponent(row.field || "")}">${escapeHtml(row.field || "-")}</a></td>
-                    <td><a href="/varieties/index.html?variety=${encodeURIComponent(row.variety || "")}">${escapeHtml(row.variety || "-")}</a></td>
-                    <td>${row.seedDates.length ? row.seedDates.map(escapeHtml).join("<br>") : "-"}</td>
-                    <td>${Number(row.quantity || 0).toLocaleString()}</td>
-                    <td>${row.areaTan.toFixed(2)}</td>
-                  </tr>
-                `).join("")}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th colspan="5" style="text-align:right;">合計</th>
-                  <th>${totalArea.toFixed(2)}</th>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
-        ` : '<p class="info-line">該当する定植記録はありません。</p>'}
-        </div>
-
-        <div class="modal-footer">
-          <button class="secondary-btn" id="print-planting-rows" type="button">印刷</button>
-          <button class="secondary-btn" id="close-btn">閉じる</button>
-        </div>
-      </div>
-    </div>
-  `;
-
-  document.getElementById("modal-close").onclick = closeModal;
-  document.getElementById("close-btn").onclick = closeModal;
-  document.getElementById("print-planting-rows").onclick = () => {
-    printInline("#kpi-planting-print-root", `${ym} 収穫予定の定植記録`);
-  };
-  document.getElementById("modal-bg").onclick = (e) => {
-    if (e.target.classList.contains("modal-bg")) closeModal();
-  };
-  document.querySelectorAll(".kpi-planting-date").forEach(button => {
-    const openDetail = () => showPlantingDetailModal(button.dataset.plantingRef, { canDiscard: window.currentRole === "admin" });
-    button.addEventListener("click", openDetail);
-    button.addEventListener("keydown", event => {
-      if (event.key === "Enter" || event.key === " ") {
-        event.preventDefault();
-        openDetail();
-      }
-    });
+function openPlanRefModal(year, month, refList, plantingRows, seedRows, weightRows) {
+  return showMonthlyPlantingModal({
+    month: `${year}-${String(month + 1).padStart(2, "0")}`,
+    plantingRows, seedRows, weightRows, includeMoved: false,
+    varieties: [...new Set(refList.map(item => item.variety).filter(Boolean))],
   });
-}
-
-function escapeHtml(value) {
-  return String(value ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/\"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
-function closeModal() {
-  const container = document.getElementById("modal-container");
-  if (!container) return;
-  container.innerHTML = "";
-  container.style.display = "none";
 }
 
 /* ---------------------------------------------------------

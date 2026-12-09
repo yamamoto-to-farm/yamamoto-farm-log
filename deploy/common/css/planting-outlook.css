@@ -1,0 +1,18 @@
+.planting-plan-modal { width: min(1200px, calc(100vw - 32px)); max-width: none; padding: 18px; box-sizing: border-box; }
+.planting-plan-scroll { max-height: 65vh; overflow: auto; margin: 12px 0; }
+.planting-plan-table { width: 100%; min-width: 1000px; border-collapse: collapse; font-size: 13px; }
+.planting-plan-table th, .planting-plan-table td { padding: 6px; border: 1px solid #d5dad8; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.planting-plan-date { padding: 0; border: 0; background: transparent; color: #1261a0; text-decoration: underline; cursor: pointer; font: inherit; }
+.planting-plan-date:focus-visible { outline: 2px solid #1261a0; outline-offset: 2px; }
+.planting-outlook-form { margin-top: 20px; padding-top: 12px; border-top: 1px solid #ccd8d1; }
+.planting-outlook-form label { display: block; margin: 10px 0; }
+.planting-outlook-form input, .planting-outlook-form select, .planting-outlook-form textarea { font: inherit; max-width: 100%; box-sizing: border-box; }
+.planting-outlook-form textarea { width: 100%; min-height: 80px; }
+.planting-outlook-month { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; border: 1px solid #d5dad8; padding: 8px; margin: 10px 0; }
+.planting-outlook-month label { flex: 1 1 110px; min-width: 0; margin: 0; font-size: 13px; }
+.planting-outlook-month input, .planting-outlook-month select { display: block; width: 100%; min-height: 36px; }
+.planting-outlook-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.planting-outlook-note { font-size: .85rem; color: #536574; line-height: 1.6; }
+.planting-outlook-error { color: #b91c1c; white-space: pre-wrap; }
+#info-modal-bg:has(.planting-outlook-form) .modal { width: min(720px, calc(100vw - 24px)); max-width: none; box-sizing: border-box; }
+@media print { .planting-plan-scroll { max-height: none; overflow: visible; } .planting-plan-table { min-width: 0; } }

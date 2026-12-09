@@ -5,6 +5,8 @@ import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
 import { loadJSON } from "/common/json.js";
 import { openPlanTaskModal } from "/common/work-plan-form.js?v=20261105-task-2";
 import { saveApiRequest } from "/common/save/api.js";
+import { loadPlantingOutlooks, monthlyOutlookTotal } from "/common/planting-outlook.js?v=20261209-1";
+import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261209-1";
 
 
 // 作業種別（monthly-work の分類に合わせる。廃棄系は計画対象外）
@@ -32,7 +34,7 @@ let loadReady = false;
 let loadGeneration = 0;
 let comparisonGeneration = 0;
 let planLoadError = false;
-let comparison = { annual: { state: "loading" }, actual: { state: "loading" } };
+let comparison = { annual: { state: "loading" }, actual: { state: "loading" }, outlook: { state: "loading" } };
 const escape = value => String(value ?? "").replace(/[&<>"']/g,
   char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 const TASK_TYPES = { ...Object.fromEntries(WORK_TYPES.map(([key, label]) => [label, key])),
@@ -141,17 +143,54 @@ function renderComparison() {
   element("comparison-period").textContent = `${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月・出荷月で比較${ym === currentMonth ? "（月途中）" : ""}`;
   const last = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5)), 0)).getUTCDate();
   element("comparison-kpi-link").href = `/performance/kpi-month.html?from=${ym}-01&to=${ym}-${last}`;
+  const outlook = comparison.outlook;
+  for (const id of ["remaining", "landing", "forecast-gap"]) {
+    element(`comparison-${id}`).textContent = outlook.state === "loading" ? "読込中" : outlook.state === "ready" ? "未確定" : "取得エラー";
+    element(`comparison-${id}-note`).textContent = "";
+  }
+  if (outlook.state !== "ready") return;
+  const totals = outlook.value.totals;
+  element("comparison-remaining").textContent = !totals.count ? "対象なし" : totals.unknown === totals.count ? "未確認"
+    : `${formatUnits(totals.units)}${totals.unknown ? "（確認済み分）" : ""}`;
+  element("comparison-remaining-note").textContent = `対象作付け${totals.count}件・未確認${totals.unknown}件${totals.overrun ? `・見込み超過${totals.overrun}件（要再確認）` : ""}。確認日後の出荷を差し引いた残りです。`;
+  const noActualRecords = comparison.actual.state === "ready" && actual.empty === "記録なし";
+  if (!totals.count || totals.unknown || totals.overrun || (actual.units === null && !noActualRecords)) {
+    element("comparison-landing-note").textContent = "対象の作況・見込みと出荷実績が揃い、超過分を再確認するまで着地・予定との差は確定しません。";
+    return;
+  }
+  const landing = (noActualRecords ? 0 : actual.units) + totals.units;
+  element("comparison-landing").textContent = formatUnits(landing);
+  element("comparison-landing-note").textContent = noActualRecords ? "出荷実績は未記録のため、残り見込みのみの値です。" : "記録済み出荷実績＋残り見込み。確約数量ではありません。";
+  if (registered.units !== null) {
+    const gap = landing - registered.units;
+    element("comparison-forecast-gap").textContent = `${gap > 0 ? "+" : ""}${formatUnits(gap)}`;
+    element("comparison-forecast-gap-note").textContent = gap < 0 ? "登録済み出荷予定に対する不足見込み" : "着地見込み − 登録済み出荷予定";
+  } else element("comparison-forecast-gap-note").textContent = "登録済み出荷予定がないため比較できません。";
 }
 
-async function refreshComparison() {
+async function refreshComparison(savedOutlook = null) {
   if (!canEdit) return;
   const generation = ++comparisonGeneration, month = ym;
-  comparison = { annual: { state: "loading" }, actual: { state: "loading" } };
+  comparison = { annual: { state: "loading" }, actual: { state: "loading" }, outlook: { state: "loading" } };
   element("refresh-comparison").disabled = true;
   renderComparison();
+  const weightsPromise = loadCSV("/logs/weight/all.csv").then(normalizeKeys);
   await Promise.all([
     ["annual", "年間計画", async () => monthlyPlanTotals(await loadJSON("/logs/schedule/annual/annual.json"), month)],
-    ["actual", "出荷実績", async () => monthlyShippingTotal(normalizeKeys(await loadCSV("/logs/weight/all.csv")), month)],
+    ["actual", "出荷実績", async () => {
+      const rows = await weightsPromise;
+      return { ...monthlyShippingTotal(rows, month), rows };
+    }],
+    ["outlook", "作況・見込み", async () => {
+      const [plantings, outlooks, weights] = await Promise.all([
+        loadCSV("/logs/planting/all.csv").then(normalizeKeys), loadPlantingOutlooks(), weightsPromise,
+      ]);
+      if (savedOutlook?.plantingRef && savedOutlook.record
+          && (outlooks.lots[savedOutlook.plantingRef]?.revision || 0) < savedOutlook.record.revision) {
+        outlooks.lots[savedOutlook.plantingRef] = savedOutlook.record;
+      }
+      return { plantings, outlooks, weights, totals: monthlyOutlookTotal(plantings, outlooks, weights, month) };
+    }],
   ].map(async ([key, label, request]) => {
     let result;
     try {
@@ -545,6 +584,19 @@ window.addEventListener("DOMContentLoaded", async () => {
   element("save").addEventListener("click", save);
   element("import-plans").addEventListener("click", openImport);
   element("refresh-comparison").addEventListener("click", refreshComparison);
+  element("open-monthly-plantings").addEventListener("click", async () => {
+    try {
+      await showMonthlyPlantingModal({
+        month: ym,
+        plantingRows: comparison.outlook.state === "ready" ? comparison.outlook.value.plantings : undefined,
+        weightRows: comparison.actual.state === "ready" ? comparison.actual.value.rows : undefined,
+        onSaved: (plantingRef, record) => refreshComparison({ plantingRef, record }),
+      });
+    } catch (error) {
+      console.error("[work-plan] planting list failed", error);
+      element("comparison-errors").textContent = `作付け一覧を表示できません：${error.message}`;
+    }
+  });
   element("import-cancel").addEventListener("click", () => element("import-dialog").close());
   element("memo").addEventListener("input", setDirty);
   element("calendar").addEventListener("click", (event) => {

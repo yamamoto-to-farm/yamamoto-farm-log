@@ -1,7 +1,9 @@
 // common/planting-detail.js
 // 定植記録の詳細モーダルを共通化（定植一覧・播種一覧など複数ページから同じ内容を表示するため）
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
-import { showInfoModal } from "/common/showInfoModal.js";
+import { showInfoModal } from "/common/showInfoModal.js?v=20261209-outlook-1";
+import { OUTLOOK_STATUSES, escapeOutlookHtml, ensureOutlookStyles, loadPlantingOutlooks, savePlantingOutlook } from "/common/planting-outlook.js?v=20261209-1";
+import { todayLocalYmd } from "/common/date-utils.js?v=1";
 
 let plantingRowsCache = null;
 let discardMapCache = null;
@@ -59,6 +61,7 @@ export async function getPlantingDetail(plantingRef) {
 
   return {
     title: `定植情報：${plantingRef}`,
+    planting: row,
     html: `
       <p><b>圃場：</b>${escapeHtml(row.field)}</p>
       <p><b>品種：</b>${escapeHtml(row.variety)}</p>
@@ -68,7 +71,7 @@ export async function getPlantingDetail(plantingRef) {
       <p><b>株間：</b>${escapeHtml(row.spacingRow)} cm</p>
       <p><b>畝間：</b>${escapeHtml(row.spacingBed)} cm</p>
       <p><b>トレイ種別：</b>${escapeHtml(row.trayType)}</p>
-      <p><b>収穫予定：</b>${escapeHtml(row.harvestPlanYM)}</p>
+      <p><b>当初収穫予定：</b>${escapeHtml(row.harvestPlanYM)}</p>
       <p><b>播種日：</b>${uniqueSeedDates.length ? uniqueSeedDates.map(escapeHtml).join("、") : "未登録"}</p>
       <p><b>作業者：</b>${escapeHtml(row.worker)}</p>
       <p><b>機械：</b>${escapeHtml(row.machine)}</p>
@@ -78,7 +81,7 @@ export async function getPlantingDetail(plantingRef) {
 }
 
 // plantingRefOrList: 単一の plantingRef、または複数まとめて切り替え表示したい場合は配列を渡す
-export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = false, index = 0 } = {}) {
+export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = false, index = 0, onSaved, onClose } = {}) {
   const refs = Array.isArray(plantingRefOrList) ? plantingRefOrList : [plantingRefOrList];
   const safeIndex = Math.min(Math.max(index, 0), Math.max(refs.length - 1, 0));
   const currentRef = refs[safeIndex];
@@ -96,26 +99,122 @@ export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = 
     : "";
 
   const discardActionHtml = canDiscard && currentRef
-    ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;"><button class="secondary-btn" id="planting-modal-discard-btn" type="button">破棄ページへ</button><a class="secondary-btn" href="/admin/edit-csv/index.html?type=planting&file=all.csv&search=${encodeURIComponent(currentRef)}">CSVを編集</a></div>`
+    ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;"><button class="secondary-btn" id="planting-modal-discard-btn" type="button">破棄ページへ</button><a id="planting-modal-csv-link" class="secondary-btn" href="/admin/edit-csv/index.html?type=planting&file=all.csv&search=${encodeURIComponent(currentRef)}">CSVを編集</a></div>`
     : "";
 
-  showInfoModal(data.title, `${data.html}${navHtml}${discardActionHtml}`);
+  const canEditOutlook = !!data.planting && ["family", "admin"].includes(window.currentRole);
+  let editorDirty = false, saving = false;
+  const mayClose = () => !saving && (!editorDirty || confirm("作況に未保存の変更があります。破棄して閉じますか？"));
+  if (canEditOutlook) ensureOutlookStyles();
+  showInfoModal(escapeOutlookHtml(data.title), `${data.html}${navHtml}${discardActionHtml}${canEditOutlook
+    ? '<section id="planting-outlook-editor" class="planting-outlook-form" aria-label="最新の作況・収穫見込み"><p>作況を読み込み中…</p></section>' : ""}`,
+  { beforeClose: mayClose, onClose });
 
   if (refs.length > 1) {
     document.getElementById("planting-modal-prev")?.addEventListener("click", () => {
-      showPlantingDetailModal(refs, { canDiscard, index: safeIndex - 1 });
+      if (mayClose()) showPlantingDetailModal(refs, { canDiscard, index: safeIndex - 1, onSaved, onClose });
     });
     document.getElementById("planting-modal-next")?.addEventListener("click", () => {
-      showPlantingDetailModal(refs, { canDiscard, index: safeIndex + 1 });
+      if (mayClose()) showPlantingDetailModal(refs, { canDiscard, index: safeIndex + 1, onSaved, onClose });
     });
   }
 
   if (canDiscard && currentRef) {
+    document.getElementById("planting-modal-csv-link")?.addEventListener("click", event => {
+      if (!mayClose()) event.preventDefault();
+    });
     const discardBtn = document.getElementById("planting-modal-discard-btn");
     if (discardBtn) {
       discardBtn.addEventListener("click", () => {
+        if (!mayClose()) return;
         location.href = `/planting/discard-planting.html?ref=${encodeURIComponent(currentRef)}&return=${encodeURIComponent(location.pathname + location.search)}`;
       });
     }
   }
+  if (!canEditOutlook) return;
+  const editor = document.getElementById("planting-outlook-editor");
+  const loadEditor = async () => {
+    editor.innerHTML = "<p>作況を読み込み中…</p>";
+    editorDirty = false;
+    try {
+      const outlooks = await loadPlantingOutlooks();
+      if (!editor.isConnected) return;
+      const record = outlooks.lots[currentRef];
+      let revision = record?.revision || 0;
+      editor.innerHTML = `
+        <h3>最新の作況・収穫見込み</h3>
+        <p class="planting-outlook-note">当初の定植記録は変更しません。確認日までの出荷を除いた「残り基数」を月別に入力してください。確認日より後の出荷は自動で差し引きます。同日の出荷を済ませてから確認してください。</p>
+        <fieldset id="outlook-fields">
+          <label>作況 <select id="outlook-status">${Object.entries(OUTLOOK_STATUSES).map(([key, label]) =>
+            `<option value="${key}"${(record?.status || "unconfirmed") === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
+          <label>確認日 <input id="outlook-date" type="date" max="${todayLocalYmd()}" value="${escapeOutlookHtml(record?.checkedDate || todayLocalYmd())}"></label>
+          <div id="outlook-months"></div>
+          <button id="outlook-add-month" class="secondary-btn" type="button">＋ 見込み月を追加</button>
+          <p class="planting-outlook-note">基数の空欄は未確認、0は出荷見込みなしです。確認済みの作況では、登録していない月の残りを0基として扱います。月を移す場合は行の月を変更してください。収穫終了は行なし、または残り0基で保存します。</p>
+          <label>作況メモ（1000文字まで）<textarea id="outlook-memo" maxlength="1000">${escapeOutlookHtml(record?.memo || "")}</textarea></label>
+          <p class="planting-outlook-note">従来の公開作業計画と同じ保存先区分です。個人情報・契約金額など非公開情報は記入しないでください。</p>
+        </fieldset>
+        <p id="outlook-save-status" class="planting-outlook-error" role="status" aria-live="polite"></p>
+        <div class="planting-outlook-actions"><button id="outlook-save" class="primary-btn" type="button">作況・見込みを保存</button><button id="outlook-reload" class="secondary-btn" type="button">作況を再読込</button></div>`;
+      const find = id => editor.querySelector(`#${id}`);
+      const addMonth = (row = {}) => {
+        const element = document.createElement("div");
+        element.className = "planting-outlook-month";
+        const defaultMonth = data.planting.harvestPlanYM >= todayLocalYmd().slice(0, 7)
+          ? data.planting.harvestPlanYM : todayLocalYmd().slice(0, 7);
+        element.innerHTML = `<label>見込み月<input class="outlook-month" type="month" value="${escapeOutlookHtml(row.month || defaultMonth)}"></label>
+          <label>目安週<select class="outlook-week"><option value="">月全体・未指定</option>${[1, 2, 3, 4, 5].map(week =>
+            `<option value="${week}"${row.week === week ? " selected" : ""}>第${week}週</option>`).join("")}</select></label>
+          <label>残り見込み基数<input class="outlook-units" type="text" inputmode="numeric" pattern="[0-9]*" value="${row.remainingUnits ?? ""}"></label>
+          <button type="button" class="secondary-btn outlook-remove">行を外す</button>`;
+        element.querySelector(".outlook-remove").onclick = () => { element.remove(); editorDirty = true; };
+        find("outlook-months").appendChild(element);
+      };
+      for (const month of record?.months || []) addMonth(month);
+      find("outlook-add-month").onclick = () => { addMonth(); editorDirty = true; };
+      editor.oninput = () => { editorDirty = true; };
+      find("outlook-reload").onclick = () => { if (!saving && (!editorDirty || confirm("未保存の作況を破棄して再読込しますか？"))) loadEditor(); };
+      find("outlook-save").onclick = async () => {
+        if (saving) return;
+        const message = find("outlook-save-status");
+        let next;
+        try {
+          next = {
+            status: find("outlook-status").value, checkedDate: find("outlook-date").value, memo: find("outlook-memo").value.trim(),
+            months: [...editor.querySelectorAll(".planting-outlook-month")].map(row => {
+              const raw = row.querySelector(".outlook-units").value.trim();
+              if (raw && !/^\d+$/.test(raw)) throw new Error("残り基数は0以上の整数、または空欄で入力してください。");
+              return { month: row.querySelector(".outlook-month").value,
+                week: row.querySelector(".outlook-week").value ? Number(row.querySelector(".outlook-week").value) : null,
+                remainingUnits: raw === "" ? null : Number(raw) };
+            }),
+          };
+          saving = true;
+          find("outlook-fields").disabled = find("outlook-save").disabled = find("outlook-reload").disabled = true;
+          message.textContent = "保存中…";
+          const saved = await savePlantingOutlook(currentRef, next, revision);
+          revision = saved.revision;
+          editorDirty = false;
+          message.textContent = "保存しました。";
+          try { await onSaved?.(saved); } catch (error) {
+            console.error("[outlook] refresh after save failed", error);
+            message.textContent = `作況は保存済みですが、一覧の更新に失敗しました：${error.message}`;
+          }
+        } catch (error) {
+          console.error("[outlook] save failed", error);
+          message.textContent = `${error.message}\n入力は残しています。`;
+        } finally {
+          saving = false;
+          find("outlook-fields").disabled = find("outlook-save").disabled = find("outlook-reload").disabled = false;
+        }
+      };
+      editorDirty = false;
+    } catch (error) {
+      console.error("[outlook] load failed", error);
+      if (!editor.isConnected) return;
+      editor.innerHTML = `<p class="planting-outlook-error" role="alert">作況を取得できません：${escapeOutlookHtml(error.message)}。上書き防止のため保存できません。</p><button class="secondary-btn" type="button">再試行</button>`;
+      editor.querySelector("button").onclick = loadEditor;
+    }
+  };
+  await loadEditor();
 }
