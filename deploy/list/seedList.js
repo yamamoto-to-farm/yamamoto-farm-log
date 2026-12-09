@@ -17,7 +17,7 @@ import {
 
 import { showInfoModal } from "/common/showInfoModal.js";
 import { buildSeedRemainingMap, calcSeedDiscardQuantity } from "/common/seed-remaining.js?v=1";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-1";
+import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-2";
 
 let seedRows = [];
 let plantingRows = [];

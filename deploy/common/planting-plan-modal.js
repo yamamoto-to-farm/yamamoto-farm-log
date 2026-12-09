@@ -1,9 +1,9 @@
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
 import { printInline } from "/common/utils.js?v=20260930-1";
 import { calcAreaTanFromPlantingRow } from "/performance/kpi-utils.js?v=20261001-1";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-1";
+import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-2";
 import { OUTLOOK_STATUSES, escapeOutlookHtml as escape, ensureOutlookStyles, loadPlantingOutlooks,
-  remainingForMonth, selectMonthlyPlantings } from "/common/planting-outlook.js?v=20261209-1";
+  remainingForMonth, selectMonthlyPlantings } from "/common/planting-outlook.js?v=20261209-2";
 
 export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, weightRows, varieties = null,
   includeMoved = true, onSaved } = {}) {
@@ -18,7 +18,7 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
   bg.innerHTML = `<div class="modal planting-plan-modal" role="dialog" aria-modal="true" aria-labelledby="planting-plan-title">
     <button class="modal-close" id="planting-plan-close" type="button" aria-label="閉じる">×</button>
     <div id="planting-plan-print"><h3 id="planting-plan-title">${escape(month)} 収穫予定の定植記録</h3>
-      <p class="planting-outlook-note">${includeMoved ? "当初の収穫予定または最新の見込み月が対象月の作付けです。" : "当初の収穫予定月で集計しています。KPIの定植面積は変更しません。"} 定植日から作況・見込みを確認・編集できます。</p>
+      <p class="planting-outlook-note">${includeMoved ? "作付け計画の収穫予定または最新の収穫見込みが対象月の作付けです。" : "作付け計画の収穫予定月で集計しています。KPIの定植面積は変更しません。"} 定植日から作況・見込みを確認・編集できます。</p>
       <p id="planting-plan-error" class="planting-outlook-error" role="status"></p>
       <div id="planting-plan-content" class="planting-plan-scroll" tabindex="0" role="region" aria-label="月別作付け一覧">読み込み中…</div>
     </div>
@@ -41,11 +41,15 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
     find("planting-plan-error").textContent = errors.join("\n");
     const total = rows.reduce((sum, row) => sum + calcAreaTanFromPlantingRow(row), 0);
     scroll.innerHTML = rows.length ? `<table class="planting-plan-table"><thead><tr>
-      <th>定植日</th><th>圃場・品種</th><th>播種日</th><th>株数</th><th>面積(反)</th><th>当初予定</th>
-      <th>最新の見込み月・目安週</th><th>${escape(month)}の残り見込み</th><th>作況・確認日</th>
+      <th>定植日</th><th>圃場・品種</th><th>播種日</th><th>株数</th><th>面積(反)</th><th>収穫予定(作付け計画)</th>
+      <th>収穫見込み(月・週)</th><th>${escape(month)}の残り見込み(基)</th><th>作況・確認日</th>
       </tr></thead><tbody>${rows.map(row => {
       const record = outlooks?.lots[row.plantingRef];
       const remaining = outlooks && weights ? remainingForMonth(record, month, row.plantingRef, weights) : null;
+      const remainingText = !outlooks || !weights ? "取得エラー"
+        : !record ? "未入力" : record.status === "unconfirmed" ? "未確認"
+        : remaining === null ? "基数未確認"
+        : `${remaining.units.toLocaleString("ja-JP")}基${remaining.overrun ? "（見込み超過・要再確認）" : ""}`;
       const dates = [...new Set(String(row.seedRef || "").split(/[\/,]/).map(ref => seeds.find(seed =>
         String(seed.seedRef || "").replace(/\s+/g, "") === ref.replace(/\s+/g, ""))?.seedDate).filter(Boolean))];
       return `<tr><td><button class="planting-plan-date" type="button" data-ref="${escape(row.plantingRef)}"${row.plantingRef ? "" : " disabled"}>${escape(row.plantDate || "未登録")}</button></td>
@@ -54,8 +58,8 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
         <td>${dates.map(escape).join("<br>") || "未登録"}</td><td>${Number(row.quantity || 0).toLocaleString("ja-JP")}</td>
         <td>${calcAreaTanFromPlantingRow(row).toFixed(2)}</td><td>${escape(row.harvestPlanYM || "未設定")}</td>
         <td>${record?.months.map(item => `${escape(item.month)}${item.week ? ` 第${item.week}週` : ""}`).join("<br>") || "—"}</td>
-        <td>${remaining === null ? "未確認・取得不可" : `${remaining.units.toLocaleString("ja-JP")}基${remaining.overrun ? "（見込み超過・要再確認）" : ""}`}</td>
-        <td>${escape(record ? OUTLOOK_STATUSES[record.status] : "未確認")}<br>${escape(record?.checkedDate || "—")}</td></tr>`;
+        <td>${remainingText}</td>
+        <td>${escape(!outlooks ? "取得エラー" : record ? OUTLOOK_STATUSES[record.status] : "未入力")}<br>${escape(record?.checkedDate || "—")}</td></tr>`;
     }).join("")}</tbody><tfoot><tr><th colspan="4">合計</th><th>${total.toFixed(2)}</th><td colspan="4"></td></tr></tfoot></table>`
       : "<p>該当する定植記録はありません。</p>";
     scroll.scrollTop = top;

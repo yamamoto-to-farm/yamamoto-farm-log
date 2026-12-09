@@ -69,6 +69,18 @@ test("unknown and zero forecasts remain distinct and partial coverage never clai
   assert.equal(totals.count, 2);
 });
 
+test("plant-count assistance rounds down with a remainder and rejects invalid conversion inputs", () => {
+  const context = setup();
+  assert.equal(context.calculateOutlookUnits(5056, 120).units, 42);
+  assert.equal(context.calculateOutlookUnits(5056, 120).extraPlants, 16);
+  assert.equal(context.calculateOutlookUnits(0, 120).units, 0);
+  assert.equal(context.calculateOutlookUnits(119, 120).units, 0);
+  for (const [plants, perUnit] of [[-1, 120], [1.5, 120], [100, 0], [100, -1], [100, 1.5],
+    [NaN, 120], [100, Infinity], [Number.MAX_SAFE_INTEGER + 1, 120], [100, Number.MAX_SAFE_INTEGER + 1]]) {
+    assert.throws(() => context.calculateOutlookUnits(plants, perUnit), /整数/);
+  }
+});
+
 test("outlook validation rejects ambiguous months, future or invalid dates, noninteger units and unfinished zeroing", () => {
   const context = setup();
   for (const invalid of [
@@ -139,6 +151,11 @@ test("shared planting modal retains the month's filter and updated outlook on re
   const content = nodes["planting-plan-content"];
   assert.match(content.innerHTML, /&lt;field&gt;/);
   assert.match(content.innerHTML, /1\.25/);
+  assert.match(content.innerHTML, /収穫予定\(作付け計画\)/);
+  assert.match(content.innerHTML, /収穫見込み\(月・週\)/);
+  assert.match(content.innerHTML, /2026-12の残り見込み\(基\)/);
+  assert.match(content.innerHTML, /未入力/);
+  assert.doesNotMatch(content.innerHTML, /取得エラー|未確認・取得不可/);
   content.scrollTop = 90;
   await buttons[0].onclick();
   await options.onSaved(record());
@@ -148,6 +165,70 @@ test("shared planting modal retains the month's filter and updated outlook on re
   assert.match(content.innerHTML, /順調/);
   options.onClose();
   assert.equal(focused, true);
+  context.loadPlantingOutlooks = async () => { throw new Error("network error"); };
+  await nodes["planting-plan-reload"].onclick();
+  assert.match(content.innerHTML, /取得エラー/);
+  assert.doesNotMatch(content.innerHTML, /未入力/);
+  assert.match(nodes["planting-plan-error"].textContent, /作況を取得できません/);
+  context.loadPlantingOutlooks = async () => ({ schemaVersion: 1, lots: { A: record({ status: "unconfirmed" }) } });
+  await nodes["planting-plan-reload"].onclick();
+  assert.match(content.innerHTML, /未確認/);
+  assert.doesNotMatch(content.innerHTML, /取得エラー|未入力/);
+  context.loadPlantingOutlooks = async () => ({ schemaVersion: 1, lots: { A: record() } });
+  context.loadCSV = async () => { throw new Error("shipping unavailable"); };
+  await context.showMonthlyPlantingModal({
+    month: "2026-12", plantingRows: [{ plantingRef: "A", harvestPlanYM: "2026-12" }], seedRows: [],
+  });
+  assert.match(content.innerHTML, /取得エラー/);
+  assert.match(content.innerHTML, /順調/);
+  assert.match(nodes["planting-plan-error"].textContent, /出荷記録を取得できません/);
+});
+
+test("calculator previews adjusted monthly plants and applies only on confirmation; cancel keeps inputs", () => {
+  const context = setup(), controls = {};
+  const control = () => ({ value: "", disabled: false, textContent: "", focus() {} });
+  let closed, dialog, applied, focused = false;
+  const trigger = { isConnected: true, focus() { focused = true; } };
+  context.document = {
+    createElement: () => (dialog = {
+      innerHTML: "", setAttribute() {}, querySelector: selector => controls[selector] ||= control(),
+      addEventListener(event, handler) { if (event === "close") closed = handler; },
+      showModal() { this.open = true; }, close() { this.open = false; closed(); },
+      remove() { this.removed = true; },
+    }),
+    body: { appendChild() {} },
+  };
+  vm.runInContext(strip(read("common/planting-detail.js")), context);
+  const open = () => context.showOutlookCalculator({
+    planting: { quantity: "5056" }, month: "2026-12", checkedDate: "2026-12-09", trigger,
+    onApply: units => { applied = units; },
+  });
+  open();
+  assert.match(dialog.innerHTML, /value="5056"/);
+  assert.match(dialog.innerHTML, /2026-12.*2026-12-09/);
+  controls["#outlook-calc-plants"] = control();
+  controls["#outlook-calc-plants"].value = "3010";
+  controls["#outlook-calc-per-unit"].value = "120";
+  dialog.oninput();
+  assert.equal(dialog.open, true);
+  assert.match(controls["#outlook-calc-result"].textContent, /25基.*10株/);
+  assert.equal(applied, undefined);
+  controls["#outlook-calc-cancel"].onclick();
+  assert.equal(applied, undefined);
+  assert.equal(dialog.removed, true);
+  assert.equal(focused, true);
+  open();
+  for (const invalid of ["", "0", "-1", "1.5", "1e2"]) {
+    controls["#outlook-calc-per-unit"].value = invalid;
+    controls["#outlook-calc-apply"].onclick();
+    assert.equal(controls["#outlook-calc-apply"].disabled, true);
+    assert.equal(applied, undefined);
+    assert.equal(dialog.open, true);
+  }
+  controls["#outlook-calc-per-unit"].value = "120";
+  controls["#outlook-calc-apply"].onclick();
+  assert.equal(applied, 25);
+  assert.equal(dialog.open, false);
 });
 
 test("detail editor preserves conflicts, blocks closing during saves and updates its parent only after confirmed persistence", async () => {
@@ -178,13 +259,19 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
   await context.showPlantingDetailModal("A", { onSaved: value => { savedToParent = value; } });
   const row = controls["#outlook-months"].children[0];
   monthRows.push(row);
+  let calculator;
+  context.showOutlookCalculator = options => { calculator = options; };
   row.querySelector(".outlook-month").value = "2026-12";
   row.querySelector(".outlook-week").value = "3";
-  row.querySelector(".outlook-units").value = "17";
   editor.querySelector("#outlook-status").value = "good";
   editor.querySelector("#outlook-date").value = "2026-12-09";
   editor.querySelector("#outlook-memo").value = "  revised crop  ";
-  editor.oninput();
+  row.querySelector(".outlook-calculate").onclick();
+  assert.equal(calculator.month, "2026-12");
+  assert.equal(calculator.checkedDate, "2026-12-09");
+  calculator.onApply(17);
+  assert.equal(row.querySelector(".outlook-units").value, "17");
+  assert.equal(modalOptions.beforeClose(), false);
   context.saveApiRequest = async () => ({ ok: false, status: 409, json: async () => ({ error: "別の更新があります" }) });
   await controls["#outlook-save"].onclick();
   assert.match(controls["#outlook-save-status"].textContent, /別の更新.*\n入力は残しています/);

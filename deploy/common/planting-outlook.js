@@ -10,6 +10,12 @@ export const OUTLOOK_STATUSES = Object.freeze({
 export const escapeOutlookHtml = value => String(value ?? "").replace(/[&<>"']/g,
   char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
 
+export function calculateOutlookUnits(plants, plantsPerUnit) {
+  if (!Number.isSafeInteger(plants) || plants < 0) throw new Error("計算対象の残り株数は0以上の整数で入力してください。");
+  if (!Number.isSafeInteger(plantsPerUnit) || plantsPerUnit < 1) throw new Error("1基あたりの株数は1以上の整数で入力してください。");
+  return { units: Math.floor(plants / plantsPerUnit), extraPlants: plants % plantsPerUnit };
+}
+
 export function validateOutlook(record) {
   const date = record?.checkedDate;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date || "") || Number.isNaN(Date.parse(`${date}T00:00:00Z`))
@@ -105,6 +111,6 @@ export function ensureOutlookStyles() {
   const link = document.createElement("link");
   link.id = "planting-outlook-styles";
   link.rel = "stylesheet";
-  link.href = "/common/css/planting-outlook.css?v=20261209-1";
+  link.href = "/common/css/planting-outlook.css?v=20261209-2";
   document.head.appendChild(link);
 }

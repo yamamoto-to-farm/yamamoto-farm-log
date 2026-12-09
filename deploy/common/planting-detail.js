@@ -2,7 +2,7 @@
 // 定植記録の詳細モーダルを共通化（定植一覧・播種一覧など複数ページから同じ内容を表示するため）
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
 import { showInfoModal } from "/common/showInfoModal.js?v=20261209-outlook-1";
-import { OUTLOOK_STATUSES, escapeOutlookHtml, ensureOutlookStyles, loadPlantingOutlooks, savePlantingOutlook } from "/common/planting-outlook.js?v=20261209-1";
+import { OUTLOOK_STATUSES, calculateOutlookUnits, escapeOutlookHtml, ensureOutlookStyles, loadPlantingOutlooks, savePlantingOutlook } from "/common/planting-outlook.js?v=20261209-2";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
 
 let plantingRowsCache = null;
@@ -71,13 +71,66 @@ export async function getPlantingDetail(plantingRef) {
       <p><b>株間：</b>${escapeHtml(row.spacingRow)} cm</p>
       <p><b>畝間：</b>${escapeHtml(row.spacingBed)} cm</p>
       <p><b>トレイ種別：</b>${escapeHtml(row.trayType)}</p>
-      <p><b>当初収穫予定：</b>${escapeHtml(row.harvestPlanYM)}</p>
+      <p><b>収穫予定(作付け計画)：</b>${escapeHtml(row.harvestPlanYM)}</p>
       <p><b>播種日：</b>${uniqueSeedDates.length ? uniqueSeedDates.map(escapeHtml).join("、") : "未登録"}</p>
       <p><b>作業者：</b>${escapeHtml(row.worker)}</p>
       <p><b>機械：</b>${escapeHtml(row.machine)}</p>
       <p><b>メモ：</b><br>${escapeHtml(row.notes)}</p>
     `
   };
+}
+
+function showOutlookCalculator({ planting, month, checkedDate, trigger, onApply }) {
+  const dialog = document.createElement("dialog");
+  dialog.className = "planting-outlook-calculator";
+  dialog.setAttribute("aria-labelledby", "outlook-calculator-title");
+  dialog.innerHTML = `
+    <h3 id="outlook-calculator-title">残り見込み基数の計算</h3>
+    <p>対象月：${escapeOutlookHtml(month || "未設定")} ／ 作況確認日：${escapeOutlookHtml(checkedDate || "未設定")}</p>
+    <p class="planting-outlook-note">定植株数 ${escapeOutlookHtml(planting.quantity || "未登録")} 株を初期値にしています。出荷済み・破棄・収穫できない株を除いた残り株数に調整してください。複数月に分ける場合は、この月分だけを入力してください。</p>
+    <label>計算対象の残り株数(株)<input id="outlook-calc-plants" type="text" inputmode="numeric" pattern="[0-9]*" value="${escapeOutlookHtml(planting.quantity ?? "")}"></label>
+    <label>1基あたりの株数(玉)<input id="outlook-calc-per-unit" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="例：120"></label>
+    <p id="outlook-calc-result" role="status" aria-live="polite">1基あたりの株数を入力してください。</p>
+    <p class="planting-outlook-note">端数は切り捨てます。反映は選択月の入力欄だけで、まだ保存されません。「作況・見込みを保存」で確定します。</p>
+    <div class="planting-outlook-actions"><button id="outlook-calc-apply" class="primary-btn" type="button" disabled>選択月の入力欄に反映</button><button id="outlook-calc-cancel" class="secondary-btn" type="button">キャンセル</button></div>`;
+  const find = id => dialog.querySelector(`#${id}`);
+  const calculate = () => {
+    const plants = find("outlook-calc-plants").value.trim();
+    const perUnit = find("outlook-calc-per-unit").value.trim();
+    if (!/^\d+$/.test(plants)) throw new Error("計算対象の残り株数は0以上の整数で入力してください。");
+    if (!/^\d+$/.test(perUnit)) throw new Error("1基あたりの株数は1以上の整数で入力してください。");
+    return calculateOutlookUnits(Number(plants), Number(perUnit));
+  };
+  const update = () => {
+    const result = find("outlook-calc-result"), apply = find("outlook-calc-apply");
+    try {
+      const estimate = calculate();
+      result.textContent = `${estimate.units.toLocaleString("ja-JP")}基（端数 ${estimate.extraPlants.toLocaleString("ja-JP")}株）`;
+      result.className = "";
+      apply.disabled = false;
+      return estimate;
+    } catch (error) {
+      result.textContent = error.message;
+      result.className = "planting-outlook-error";
+      apply.disabled = true;
+      return null;
+    }
+  };
+  dialog.oninput = update;
+  find("outlook-calc-apply").onclick = () => {
+    const estimate = update();
+    if (!estimate) return;
+    onApply(estimate.units);
+    dialog.close();
+  };
+  find("outlook-calc-cancel").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => {
+    dialog.remove();
+    if (trigger.isConnected) trigger.focus();
+  }, { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  find("outlook-calc-per-unit").focus();
 }
 
 // plantingRefOrList: 単一の plantingRef、または複数まとめて切り替え表示したい場合は配列を渡す
@@ -144,12 +197,13 @@ export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = 
       editor.innerHTML = `
         <h3>最新の作況・収穫見込み</h3>
         <p class="planting-outlook-note">当初の定植記録は変更しません。確認日までの出荷を除いた「残り基数」を月別に入力してください。確認日より後の出荷は自動で差し引きます。同日の出荷を済ませてから確認してください。</p>
+        <p class="planting-outlook-note">作況は遅れ・病害の共有と、収穫見込みを見直す目印です。作況の選択だけでは基数を自動補正しません（収穫終了は残り0基）。確認日は実際に圃場・残り株数を確認した日です。</p>
         <fieldset id="outlook-fields">
           <label>作況 <select id="outlook-status">${Object.entries(OUTLOOK_STATUSES).map(([key, label]) =>
             `<option value="${key}"${(record?.status || "unconfirmed") === key ? " selected" : ""}>${label}</option>`).join("")}</select></label>
           <label>確認日 <input id="outlook-date" type="date" max="${todayLocalYmd()}" value="${escapeOutlookHtml(record?.checkedDate || todayLocalYmd())}"></label>
           <div id="outlook-months"></div>
-          <button id="outlook-add-month" class="secondary-btn" type="button">＋ 見込み月を追加</button>
+          <button id="outlook-add-month" class="secondary-btn" type="button">＋ 収穫見込み月を追加</button>
           <p class="planting-outlook-note">基数の空欄は未確認、0は出荷見込みなしです。確認済みの作況では、登録していない月の残りを0基として扱います。月を移す場合は行の月を変更してください。収穫終了は行なし、または残り0基で保存します。</p>
           <label>作況メモ（1000文字まで）<textarea id="outlook-memo" maxlength="1000">${escapeOutlookHtml(record?.memo || "")}</textarea></label>
           <p class="planting-outlook-note">従来の公開作業計画と同じ保存先区分です。個人情報・契約金額など非公開情報は記入しないでください。</p>
@@ -162,11 +216,17 @@ export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = 
         element.className = "planting-outlook-month";
         const defaultMonth = data.planting.harvestPlanYM >= todayLocalYmd().slice(0, 7)
           ? data.planting.harvestPlanYM : todayLocalYmd().slice(0, 7);
-        element.innerHTML = `<label>見込み月<input class="outlook-month" type="month" value="${escapeOutlookHtml(row.month || defaultMonth)}"></label>
+        element.innerHTML = `<label>収穫見込み(月)<input class="outlook-month" type="month" value="${escapeOutlookHtml(row.month || defaultMonth)}"></label>
           <label>目安週<select class="outlook-week"><option value="">月全体・未指定</option>${[1, 2, 3, 4, 5].map(week =>
             `<option value="${week}"${row.week === week ? " selected" : ""}>第${week}週</option>`).join("")}</select></label>
-          <label>残り見込み基数<input class="outlook-units" type="text" inputmode="numeric" pattern="[0-9]*" value="${row.remainingUnits ?? ""}"></label>
+          <div class="planting-outlook-units"><button class="outlook-calculate planting-plan-date" type="button" aria-haspopup="dialog">残り見込み基数（計算）</button><input class="outlook-units" aria-label="残り見込み基数" type="text" inputmode="numeric" pattern="[0-9]*" value="${row.remainingUnits ?? ""}"></div>
           <button type="button" class="secondary-btn outlook-remove">行を外す</button>`;
+        const trigger = element.querySelector(".outlook-calculate");
+        trigger.onclick = () => showOutlookCalculator({
+          planting: data.planting, month: element.querySelector(".outlook-month").value,
+          checkedDate: find("outlook-date").value, trigger,
+          onApply: units => { element.querySelector(".outlook-units").value = String(units); editorDirty = true; },
+        });
         element.querySelector(".outlook-remove").onclick = () => { element.remove(); editorDirty = true; };
         find("outlook-months").appendChild(element);
       };
