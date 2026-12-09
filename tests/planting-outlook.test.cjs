@@ -12,6 +12,7 @@ const record = changes => ({
 function setup() {
   const context = vm.createContext({
     window: { currentRole: "admin" }, todayLocalYmd: () => "2026-12-09",
+    localStorage: { getItem: () => null, setItem() {} },
     safeFileName: value => String(value),
     loadJSON: async () => ({ schemaVersion: 1, lots: {} }),
     saveApiRequest: async () => ({ ok: true, json: async () => ({ ok: true, outlook: record({ revision: 2 }) }) }),
@@ -79,6 +80,26 @@ test("plant-count assistance rounds down with a remainder and rejects invalid co
     [NaN, 120], [100, Infinity], [Number.MAX_SAFE_INTEGER + 1, 120], [100, Number.MAX_SAFE_INTEGER + 1]]) {
     assert.throws(() => context.calculateOutlookUnits(plants, perUnit), /整数/);
   }
+});
+
+test("container capacity counts rows and layers using decimal centimetres without rounding division errors", () => {
+  const { calculateContainerCapacity } = setup();
+  const dimensions = { widthCm: 120, depthCm: 100, heightCm: 80, diameterCm: 25, cabbageHeightCm: 20 };
+  const result = calculateContainerCapacity(dimensions);
+  assert.deepEqual({ ...result }, { across: 4, deep: 4, layers: 4, count: 64 });
+  assert.equal(calculateContainerCapacity({
+    widthCm: 0.3, depthCm: 0.3, heightCm: 0.3, diameterCm: 0.1, cabbageHeightCm: 0.1,
+  }).count, 27);
+  assert.equal(calculateContainerCapacity({ ...dimensions, diameterCm: 121 }).count, 0);
+  assert.equal(calculateContainerCapacity({ ...dimensions, cabbageHeightCm: 81 }).count, 0);
+  for (const key of Object.keys(dimensions)) {
+    for (const invalid of [0, -1, 25.55, NaN, Infinity, "25", true, null, 1e15]) {
+      assert.throws(() => calculateContainerCapacity({ ...dimensions, [key]: invalid }), /寸法/);
+    }
+  }
+  assert.throws(() => calculateContainerCapacity({
+    widthCm: 10000000, depthCm: 10000000, heightCm: 10000000, diameterCm: 0.1, cabbageHeightCm: 0.1,
+  }), /大きすぎ/);
 });
 
 test("monthly allocations deduct earlier rows, distinguish blanks, and flag totals over the reference", () => {
@@ -248,6 +269,142 @@ test("calculator uses planted quantity for the overall reference and applies onl
   controls["#outlook-calc-apply"].onclick();
   assert.equal(applied, 42);
   assert.equal(dialog.open, false);
+});
+
+test("capacity assistance applies explicitly, preserves manual corrections, and restores browser conditions and measurements", () => {
+  const context = setup();
+  let stored = null, controls, dialog, applied, closed;
+  const control = () => ({ value: "", disabled: false, textContent: "", focus() {} });
+  context.localStorage = { getItem: () => stored, setItem: (_key, value) => { stored = value; } };
+  context.document = {
+    createElement: () => {
+      controls = {};
+      return dialog = {
+        innerHTML: "", setAttribute() {}, querySelector: selector => controls[selector] ||= control(),
+        addEventListener(_event, handler) { closed = handler; }, remove() {},
+        showModal() { this.open = true; }, close() { this.open = false; closed(); },
+      };
+    },
+    body: { appendChild() {} },
+  };
+  vm.runInContext(strip(read("common/planting-detail.js")), context);
+  const open = () => context.showOutlookCalculator({
+    planting: { quantity: "5056" }, trigger: { isConnected: false }, onApply: value => { applied = value; },
+  });
+  const input = (id, value) => { controls[`#${id}`].value = value; dialog.oninput(); };
+  const dimensions = { widthCm: "120", depthCm: "100", heightCm: "80", diameterCm: "25", cabbageHeightCm: "20" };
+  open();
+  assert.equal(controls["#outlook-capacity-use"].disabled, true);
+  for (const [key, value] of Object.entries(dimensions)) input(`outlook-dimension-${key}`, value);
+  assert.match(controls["#outlook-capacity-result"].textContent, /64玉.*横4玉×奥4玉×4段/);
+  assert.equal(controls["#outlook-calc-per-unit"].value, "");
+  assert.equal(applied, undefined);
+  assert.equal(stored, null);
+  controls["#outlook-capacity-use"].onclick();
+  assert.equal(controls["#outlook-calc-per-unit"].value, "64");
+  assert.match(controls["#outlook-calc-result"].textContent, /79基.*0株/);
+  input("outlook-calc-per-unit", "70");
+  input("outlook-dimension-diameterCm", "20");
+  assert.match(controls["#outlook-capacity-result"].textContent, /120玉/);
+  assert.equal(controls["#outlook-calc-per-unit"].value, "70");
+  input("outlook-dimension-diameterCm", "25");
+  input("outlook-capacity-actual", "70");
+  assert.match(controls["#outlook-capacity-comparison"].textContent, /概算64玉／実測70玉.*差\+6玉.*1.09倍/);
+  controls["#outlook-actual-save"].onclick();
+  const sample = JSON.parse(stored).measurement;
+  assert.equal(sample.actualCount, 70);
+  assert.equal(sample.recordedDate, "2026-12-09");
+  input("outlook-dimension-widthCm", "150");
+  controls["#outlook-capacity-save"].onclick();
+  assert.deepEqual(JSON.parse(stored).measurement, sample);
+  assert.equal(JSON.parse(stored).dimensions.widthCm, 150);
+  controls["#outlook-calc-cancel"].onclick();
+  assert.equal(applied, undefined);
+  open();
+  assert.equal(controls["#outlook-dimension-widthCm"].value, "150");
+  assert.equal(controls["#outlook-dimension-diameterCm"].value, "25");
+  assert.equal(controls["#outlook-calc-per-unit"].value, "");
+  assert.equal(controls["#outlook-capacity-actual"].value, "");
+  assert.match(controls["#outlook-capacity-last"].textContent, /120×100×80cm.*概算64玉／実測70玉/);
+  input("outlook-capacity-actual", "72");
+  controls["#outlook-actual-use"].onclick();
+  assert.equal(controls["#outlook-calc-per-unit"].value, "72");
+  assert.match(controls["#outlook-calc-result"].textContent, /70基.*16株/);
+  controls["#outlook-calc-apply"].onclick();
+  assert.equal(applied, 70);
+  assert.equal(dialog.open, false);
+  assert.equal(JSON.parse(stored).measurement.actualCount, 70);
+});
+
+test("invalid dimensions, measurements, and browser storage failures do not block manual calculation or claim a save", () => {
+  const context = setup(), controls = {}, warnings = [];
+  let dialog, closed, applied, stored = "{broken";
+  context.console = { warn: (...args) => warnings.push(args) };
+  context.localStorage = {
+    getItem: () => stored,
+    setItem: () => { throw new Error("storage full"); },
+  };
+  context.document = {
+    createElement: () => dialog = {
+      innerHTML: "", setAttribute() {}, querySelector: selector => controls[selector] ||= { value: "", focus() {} },
+      addEventListener(_event, handler) { closed = handler; }, remove() {}, showModal() {}, close() { closed(); },
+    },
+    body: { appendChild() {} },
+  };
+  vm.runInContext(strip(read("common/planting-detail.js")), context);
+  const open = () => context.showOutlookCalculator({
+    planting: { quantity: "5056" }, trigger: { isConnected: false }, onApply: value => { applied = value; },
+  });
+  open();
+  assert.match(controls["#outlook-capacity-storage"].textContent, /読み込めません/);
+  assert.equal(warnings.length, 1);
+  for (const [key, value] of Object.entries({ widthCm: "120", depthCm: "100", heightCm: "80", diameterCm: "25", cabbageHeightCm: "20" })) {
+    controls[`#outlook-dimension-${key}`].value = value;
+  }
+  controls["#outlook-calc-per-unit"].value = "120";
+  for (const invalid of ["0", "-1", "25.55", "1e2", "Infinity", "", "abc"]) {
+    controls["#outlook-dimension-widthCm"].value = invalid;
+    dialog.oninput();
+    assert.equal(controls["#outlook-capacity-use"].disabled, true);
+    assert.equal(controls["#outlook-capacity-save"].disabled, true);
+    assert.equal(controls["#outlook-calc-apply"].disabled, false);
+  }
+  controls["#outlook-dimension-widthCm"].value = "20";
+  dialog.oninput();
+  assert.match(controls["#outlook-capacity-result"].textContent, /1玉も入りません/);
+  controls["#outlook-capacity-use"].onclick();
+  assert.equal(controls["#outlook-calc-per-unit"].value, "120");
+  controls["#outlook-dimension-widthCm"].value = "120";
+  for (const invalid of ["0", "-1", "1.5", "1e2", "9007199254740992", ""]) {
+    controls["#outlook-capacity-actual"].value = invalid;
+    dialog.oninput();
+    assert.equal(controls["#outlook-actual-use"].disabled, true);
+    assert.equal(controls["#outlook-actual-save"].disabled, true);
+  }
+  controls["#outlook-capacity-actual"].value = "70";
+  controls["#outlook-actual-save"].onclick();
+  assert.match(controls["#outlook-capacity-storage"].textContent, /保存できません.*storage full.*入力は残しています/);
+  assert.match(controls["#outlook-capacity-last"].textContent, /未登録/);
+  assert.equal(controls["#outlook-capacity-actual"].value, "70");
+  assert.equal(stored, "{broken");
+  assert.equal(warnings.length, 2);
+  controls["#outlook-calc-apply"].onclick();
+  assert.equal(applied, 42);
+  stored = JSON.stringify({ schemaVersion: 1, dimensions: { widthCm: 0 } });
+  open();
+  assert.match(controls["#outlook-capacity-storage"].textContent, /読み込めません/);
+  const dimensions = { widthCm: 120, depthCm: 100, heightCm: 80, diameterCm: 25, cabbageHeightCm: 20 };
+  for (const invalid of [{ actualCount: 0 }, { actualCount: 1.5 }, { recordedDate: "2026-02-30" }, { recordedDate: "2026-12-10" }]) {
+    stored = JSON.stringify({
+      schemaVersion: 1, dimensions,
+      measurement: { dimensions, actualCount: 70, recordedDate: "2026-12-09", ...invalid },
+    });
+    open();
+    assert.match(controls["#outlook-capacity-storage"].textContent, /読み込めません/);
+  }
+  context.localStorage.getItem = () => { throw new Error("access denied"); };
+  open();
+  assert.match(controls["#outlook-capacity-storage"].textContent, /読み込めません.*access denied/);
 });
 
 test("detail editor preserves conflicts, blocks closing during saves and updates its parent only after confirmed persistence", async () => {

@@ -2,7 +2,7 @@
 // 定植記録の詳細モーダルを共通化（定植一覧・播種一覧など複数ページから同じ内容を表示するため）
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
 import { showInfoModal } from "/common/showInfoModal.js?v=20261209-outlook-1";
-import { OUTLOOK_STATUSES, calculateOutlookUnits, outlookAllocation, escapeOutlookHtml, ensureOutlookStyles, loadPlantingOutlooks, savePlantingOutlook } from "/common/planting-outlook.js?v=20261209-3";
+import { OUTLOOK_STATUSES, calculateOutlookUnits, calculateContainerCapacity, outlookAllocation, escapeOutlookHtml, ensureOutlookStyles, loadPlantingOutlooks, savePlantingOutlook } from "/common/planting-outlook.js?v=20261210-1";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
 
 let plantingRowsCache = null;
@@ -81,6 +81,35 @@ export async function getPlantingDetail(plantingRef) {
 }
 
 function showOutlookCalculator({ planting, trigger, onApply }) {
+  const storageKey = "planting-outlook-calculator-v1";
+  let preferences = null, storageMessage = "";
+  try {
+    const raw = localStorage.getItem(storageKey);
+    if (raw !== null) {
+      const saved = JSON.parse(raw);
+      if (saved?.schemaVersion !== 1 || !saved.dimensions) throw new Error("保存形式が不正です。");
+      calculateContainerCapacity(saved.dimensions);
+      if (saved.measurement != null) {
+        const measurement = saved.measurement, date = measurement.recordedDate;
+        const capacity = calculateContainerCapacity(measurement.dimensions);
+        if (!capacity.count || !Number.isSafeInteger(measurement.actualCount) || measurement.actualCount < 1
+            || !/^\d{4}-\d{2}-\d{2}$/.test(date || "") || Number.isNaN(Date.parse(`${date}T00:00:00Z`))
+            || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date || date > todayLocalYmd()) {
+          throw new Error("実測記録の形式が不正です。");
+        }
+      }
+      preferences = saved;
+      storageMessage = "このブラウザーの前回条件を復元しました。今回のキャベツの平均サイズを確認してください。";
+    }
+  } catch (error) {
+    console.warn("[outlook-calculator] preferences load failed", error);
+    storageMessage = `ブラウザーの保存条件を読み込めません：${error.message}。手入力で計算できます。`;
+  }
+  const dimensionFields = [
+    ["widthCm", "鉄コンの内幅(cm)"], ["depthCm", "鉄コンの内奥行(cm)"],
+    ["heightCm", "鉄コンの使える内高さ(cm)"], ["diameterCm", "キャベツの平均直径(cm)"],
+    ["cabbageHeightCm", "キャベツの平均高さ(cm)"],
+  ];
   const dialog = document.createElement("dialog");
   dialog.className = "planting-outlook-calculator";
   dialog.setAttribute("aria-labelledby", "outlook-calculator-title");
@@ -88,11 +117,94 @@ function showOutlookCalculator({ planting, trigger, onApply }) {
     <h3 id="outlook-calculator-title">作付け全体の見込み基数を計算</h3>
     <p>定植株数：${escapeOutlookHtml(planting.quantity ?? "未登録")} 株</p>
     <p class="planting-outlook-note">定植株数÷1基あたりの株数で、作付け全体の参考基数を計算します。出荷済み・破棄分は自動控除しません。計算後、実際に収穫できる残り基数を各月へ入力してください。</p>
-    <label>1基あたりの株数(玉)<input id="outlook-calc-per-unit" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="例：120"></label>
+    <label>計算に使う1基あたりの株数(玉)・手動補正可<input id="outlook-calc-per-unit" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="例：120"></label>
+    <details class="outlook-capacity-assist">
+      <summary>鉄コン・キャベツの寸法から概算する</summary>
+      <p class="planting-outlook-note">すべてcm単位・小数第1位まで。鉄コンは外寸でなく内寸、キャベツは外葉を含む出荷時のサイズです。直径が同じ玉を整列して積む仮定で、横の玉数×奥の玉数×段数を計算します。千鳥積み・大小・隙間で実際の玉数は変わります。重量制限や積み付けの安全性は判定しません。</p>
+      <div class="outlook-capacity-grid">${dimensionFields.map(([key, label]) =>
+        `<label>${label}<input id="outlook-dimension-${key}" type="text" inputmode="decimal"></label>`).join("")}</div>
+      <p id="outlook-capacity-result" role="status" aria-live="polite"></p>
+      <div class="planting-outlook-actions"><button id="outlook-capacity-use" class="secondary-btn" type="button" disabled>概算玉数を入力欄へ反映</button><button id="outlook-capacity-save" class="secondary-btn" type="button" disabled>計算条件をこのブラウザーに保存</button></div>
+      <label>実際に1基へ入った玉数(玉)<input id="outlook-capacity-actual" type="text" inputmode="numeric" pattern="[0-9]*"></label>
+      <p id="outlook-capacity-comparison" role="status" aria-live="polite"></p>
+      <div class="planting-outlook-actions"><button id="outlook-actual-use" class="secondary-btn" type="button" disabled>実測玉数を入力欄へ反映</button><button id="outlook-actual-save" class="secondary-btn" type="button" disabled>実測を記録（前回を更新）</button></div>
+      <p id="outlook-capacity-last" class="planting-outlook-note"></p>
+      <p class="planting-outlook-note">保存先はこのブラウザーだけです。端末間の共有はせず、実測は計算条件・記録日とともに最新1件を保持します。条件保存・実測記録は、このモーダルのキャンセルとは別に実行されます。寸法を変えても入力済みの1基あたりの株数は変えません。必要なら改めて反映してください。</p>
+      <p id="outlook-capacity-storage" role="status" aria-live="polite"></p>
+    </details>
     <p id="outlook-calc-result" role="status" aria-live="polite">1基あたりの株数を入力してください。</p>
     <p class="planting-outlook-note">端数は切り捨てます。全体の参考基数だけを反映し、月別の入力値は変えません。「作況・見込みを保存」で確定します。</p>
     <div class="planting-outlook-actions"><button id="outlook-calc-apply" class="primary-btn" type="button" disabled>全体の見込み基数に反映</button><button id="outlook-calc-cancel" class="secondary-btn" type="button">キャンセル</button></div>`;
   const find = id => dialog.querySelector(`#${id}`);
+  const storageStatus = find("outlook-capacity-storage");
+  storageStatus.textContent = storageMessage;
+  storageStatus.className = storageMessage && !preferences ? "planting-outlook-error" : "";
+  for (const [key] of dimensionFields) {
+    find(`outlook-dimension-${key}`).value = preferences ? String(preferences.dimensions[key]) : "";
+  }
+  const describeComparison = (actual, estimated) => {
+    const difference = actual - estimated;
+    return `概算${estimated.toLocaleString("ja-JP")}玉／実測${actual.toLocaleString("ja-JP")}玉（差${difference > 0 ? "+" : ""}${difference.toLocaleString("ja-JP")}玉・実測は概算の${(actual / estimated).toFixed(2)}倍）`;
+  };
+  const renderMeasurement = () => {
+    const measurement = preferences?.measurement;
+    if (!measurement) {
+      find("outlook-capacity-last").textContent = "前回の実測記録：未登録";
+      return;
+    }
+    const d = measurement.dimensions;
+    find("outlook-capacity-last").textContent = `前回の実測記録（${measurement.recordedDate}）：鉄コン${d.widthCm}×${d.depthCm}×${d.heightCm}cm、キャベツ直径${d.diameterCm}×高さ${d.cabbageHeightCm}cm。${describeComparison(measurement.actualCount, calculateContainerCapacity(d).count)}。別のサイズへの自動補正はしません。`;
+  };
+  const updateAssistance = () => {
+    let dimensions = null, capacity = null;
+    const output = find("outlook-capacity-result");
+    try {
+      const values = dimensionFields.map(([key]) => {
+        const raw = find(`outlook-dimension-${key}`).value.trim();
+        if (!/^(?:\d+(?:\.\d)?|\.\d)$/.test(raw)) throw new Error("5つの寸法をcm単位・小数第1位までの正の数で入力してください。");
+        return [key, Number(raw)];
+      });
+      dimensions = Object.fromEntries(values);
+      capacity = calculateContainerCapacity(dimensions);
+      output.textContent = `概算：${capacity.count.toLocaleString("ja-JP")}玉／基（横${capacity.across}玉×奥${capacity.deep}玉×${capacity.layers}段）${capacity.count ? "" : "。この向きでは1玉も入りません。寸法を確認してください。"}`;
+      output.className = capacity.count ? "" : "planting-outlook-error";
+    } catch (error) {
+      const empty = dimensionFields.every(([key]) => !find(`outlook-dimension-${key}`).value.trim());
+      output.textContent = empty ? "鉄コン3辺とキャベツの直径・高さを入力してください。" : error.message;
+      output.className = empty ? "" : "planting-outlook-error";
+    }
+    find("outlook-capacity-use").disabled = !capacity?.count;
+    find("outlook-capacity-save").disabled = !capacity;
+    const rawActual = find("outlook-capacity-actual").value.trim();
+    const actualCount = /^\d+$/.test(rawActual) && Number.isSafeInteger(Number(rawActual)) && Number(rawActual) > 0 ? Number(rawActual) : null;
+    const comparison = find("outlook-capacity-comparison");
+    comparison.textContent = rawActual && actualCount === null ? "実測玉数は1以上の整数で入力してください。"
+      : actualCount === null ? "実測玉数を入力すると概算との差を確認できます。"
+      : capacity?.count ? describeComparison(actualCount, capacity.count) : "有効な寸法を入力すると概算との差を確認できます。";
+    comparison.className = rawActual && actualCount === null ? "planting-outlook-error" : "";
+    find("outlook-actual-use").disabled = actualCount === null;
+    find("outlook-actual-save").disabled = !capacity?.count || actualCount === null;
+    return { dimensions, capacity, actualCount };
+  };
+  const persist = includeMeasurement => {
+    const { dimensions, capacity, actualCount } = updateAssistance();
+    if (!capacity || (includeMeasurement && (!capacity.count || actualCount === null))) return;
+    const next = {
+      schemaVersion: 1, dimensions,
+      measurement: includeMeasurement ? { dimensions, actualCount, recordedDate: todayLocalYmd() } : preferences?.measurement ?? null,
+    };
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(next));
+      preferences = next;
+      storageStatus.textContent = includeMeasurement ? "計算条件と実測をこのブラウザーに記録しました。" : "計算条件をこのブラウザーに保存しました。";
+      storageStatus.className = "";
+      renderMeasurement();
+    } catch (error) {
+      console.warn("[outlook-calculator] preferences save failed", error);
+      storageStatus.textContent = `ブラウザーに保存できません：${error.message}。入力は残しています。`;
+      storageStatus.className = "planting-outlook-error";
+    }
+  };
   const calculate = () => {
     const plants = String(planting.quantity ?? "").trim();
     const perUnit = find("outlook-calc-per-unit").value.trim();
@@ -115,7 +227,21 @@ function showOutlookCalculator({ planting, trigger, onApply }) {
       return null;
     }
   };
-  dialog.oninput = update;
+  dialog.oninput = () => { updateAssistance(); update(); };
+  find("outlook-capacity-use").onclick = () => {
+    const { capacity } = updateAssistance();
+    if (!capacity?.count) return;
+    find("outlook-calc-per-unit").value = String(capacity.count);
+    update();
+  };
+  find("outlook-actual-use").onclick = () => {
+    const { actualCount } = updateAssistance();
+    if (actualCount === null) return;
+    find("outlook-calc-per-unit").value = String(actualCount);
+    update();
+  };
+  find("outlook-capacity-save").onclick = () => persist(false);
+  find("outlook-actual-save").onclick = () => persist(true);
   find("outlook-calc-apply").onclick = () => {
     const estimate = update();
     if (!estimate) return;
@@ -129,6 +255,8 @@ function showOutlookCalculator({ planting, trigger, onApply }) {
   }, { once: true });
   document.body.appendChild(dialog);
   dialog.showModal();
+  renderMeasurement();
+  updateAssistance();
   find("outlook-calc-per-unit").focus();
 }
 

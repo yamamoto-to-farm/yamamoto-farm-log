@@ -16,6 +16,21 @@ export function calculateOutlookUnits(plants, plantsPerUnit) {
   return { units: Math.floor(plants / plantsPerUnit), extraPlants: plants % plantsPerUnit };
 }
 
+export function calculateContainerCapacity({ widthCm, depthCm, heightCm, diameterCm, cabbageHeightCm }) {
+  const dimensions = [widthCm, depthCm, heightCm, diameterCm, cabbageHeightCm].map(value => {
+    if (typeof value !== "number" || !/^\d+(\.\d)?$/.test(String(value)) || value <= 0
+        || !Number.isSafeInteger(Math.round(value * 10))) {
+      throw new Error("寸法はcm単位・小数第1位までの正の数で入力してください。");
+    }
+    return Math.round(value * 10);
+  });
+  const [width, depth, height, diameter, cabbageHeight] = dimensions;
+  const across = Math.floor(width / diameter), deep = Math.floor(depth / diameter), layers = Math.floor(height / cabbageHeight);
+  const count = across * deep * layers;
+  if (!Number.isSafeInteger(count)) throw new Error("概算玉数が大きすぎます。寸法を確認してください。");
+  return { across, deep, layers, count };
+}
+
 export function outlookAllocation(total, units) {
   if (total !== null && (!Number.isSafeInteger(total) || total < 0)) throw new Error("全体の見込み基数が不正です。");
   let used = 0;
@@ -129,6 +144,6 @@ export function ensureOutlookStyles() {
   const link = document.createElement("link");
   link.id = "planting-outlook-styles";
   link.rel = "stylesheet";
-  link.href = "/common/css/planting-outlook.css?v=20261209-3";
+  link.href = "/common/css/planting-outlook.css?v=20261210-1";
   document.head.appendChild(link);
 }

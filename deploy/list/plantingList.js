@@ -18,7 +18,7 @@ import {
 } from "/common/filter.js";
 
 import { showInfoModal } from "/common/showInfoModal.js";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-3";
+import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261210-outlook-1";
 
 let plantingRows = [];
 let seedRows = [];

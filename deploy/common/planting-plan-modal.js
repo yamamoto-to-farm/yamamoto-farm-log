@@ -1,9 +1,9 @@
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
 import { printInline } from "/common/utils.js?v=20260930-1";
 import { calcAreaTanFromPlantingRow } from "/performance/kpi-utils.js?v=20261001-1";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261209-outlook-3";
+import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261210-outlook-1";
 import { OUTLOOK_STATUSES, escapeOutlookHtml as escape, ensureOutlookStyles, loadPlantingOutlooks,
-  remainingForMonth, selectMonthlyPlantings } from "/common/planting-outlook.js?v=20261209-3";
+  remainingForMonth, selectMonthlyPlantings } from "/common/planting-outlook.js?v=20261210-1";
 
 export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, weightRows, varieties = null,
   includeMoved = true, onSaved } = {}) {

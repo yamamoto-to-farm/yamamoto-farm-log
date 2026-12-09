@@ -21,4 +21,9 @@
 .planting-outlook-calculator::backdrop { background: rgba(0, 0, 0, .45); }
 .planting-outlook-calculator label { display: block; margin: 12px 0; }
 .planting-outlook-calculator input { display: block; width: 100%; min-height: 36px; box-sizing: border-box; font: inherit; }
+.outlook-capacity-assist { margin: 14px 0; padding: 10px; border: 1px solid #d5dad8; border-radius: 6px; }
+.outlook-capacity-assist summary { cursor: pointer; font-weight: bold; }
+.outlook-capacity-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 8px; }
+.outlook-capacity-grid label { min-width: 0; margin: 4px 0; }
+.outlook-capacity-assist p { overflow-wrap: anywhere; }
 @media print { .planting-plan-scroll { max-height: none; overflow: visible; } .planting-plan-table { min-width: 0; } }
