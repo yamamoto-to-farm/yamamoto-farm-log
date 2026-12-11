@@ -138,10 +138,7 @@
 .cfg-row .wd input { width: auto; padding: 0; margin: 0; }
 .staff-card { border: 1px solid #ddd; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; background: #fcfdfc; }
 .staff-card .cfg-remove { font-size: 0.75rem; padding: 4px 10px; margin-top: 4px; }
-.cfg-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 8px; }
-.cfg-section summary { cursor: pointer; }
-.cfg-employee-name { font-weight: 600; }
-.cfg-employee-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.cfg-actions { display: flex; gap: 10px; margin: 16px 0 8px; }
 #save-result { font-size: 0.9rem; }
 .shift-config-link { font-size: 0.85rem; padding: 6px 12px; text-decoration: none; }
 .shift-regen { font-size: 0.85rem; padding: 6px 12px; margin-left: auto; }
@@ -156,26 +153,3 @@
 .emp-badge.active { background: #e8f5e9; color: #1b5e20; }
 .emp-badge.retired { background: #ffebee; color: #b71c1c; font-weight: 600; }
 .emp-badge.warn { background: #fff3e0; color: #e65100; }
-.cfg-employee-table { width: 100%; border-collapse: collapse; }
-.cfg-employee-table th, .cfg-employee-table td { text-align: left; padding: 8px; border-bottom: 1px solid var(--panel-border); overflow-wrap: anywhere; }
-.cfg-employee-table button { padding: 0; border: 0; background: none; color: #176b44; text-decoration: underline; cursor: pointer; font: inherit; }
-.cfg-employee-table .cfg-sort-button { color: inherit; text-decoration: none; text-align: left; }
-.cfg-employee-table .cfg-sort-button:focus-visible { outline: 2px solid #287b52; outline-offset: 3px; }
-.shift-detail-dialog { box-sizing: border-box; width: min(700px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 20px; border: 1px solid var(--panel-border); border-radius: 12px; }
-.shift-detail-dialog::backdrop { background: rgb(0 0 0 / 45%); }
-.shift-detail-dialog h2 { margin-top: 0; }
-.detail-shift-fields { display: grid; gap: 14px; }
-.detail-shift-fields[hidden] { display: none; }
-.detail-shift-fields label:not(.detail-check):not(.detail-weekday) { display: grid; gap: 4px; }
-.detail-shift-fields input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; }
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 10px; }
-.detail-check { display: flex; align-items: center; gap: 8px; }
-.detail-check input { width: auto; margin: 0; padding: 0; }
-.detail-weekdays { display: flex; flex-wrap: wrap; gap: 8px; }
-.detail-weekday { position: relative; cursor: pointer; }
-.detail-weekday input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.detail-weekday span { display: grid; place-items: center; min-width: 42px; min-height: 42px; border: 1px solid #aeb8c2; border-radius: 6px; background: #fff; }
-.detail-weekday input:checked + span { background: #2f855a; border-color: #2f855a; color: #fff; }
-.detail-weekday input:focus-visible + span { outline: 2px solid #287b52; outline-offset: 2px; }
-.detail-hint { color: #586760; font-size: 13px; }
-.detail-status.error { color: #b42318; }

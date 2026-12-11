@@ -144,6 +144,6 @@ export function ensureOutlookStyles() {
   const link = document.createElement("link");
   link.id = "planting-outlook-styles";
   link.rel = "stylesheet";
-  link.href = "/common/css/planting-outlook.css?v=20261210-1";
+  link.href = "/common/css/planting-outlook.css?v=20261210-3";
   document.head.appendChild(link);
 }

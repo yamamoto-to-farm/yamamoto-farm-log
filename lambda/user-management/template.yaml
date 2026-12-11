@@ -112,14 +112,6 @@ Resources:
               Action: s3:ListBucket
               Resource: !GetAtt StaffMetadataBucket.Arn
       Events:
-        ListShiftEmployees:
-          Type: HttpApi
-          Properties:
-            ApiId: !Ref UserManagementApi
-            Path: /shift-employees
-            Method: GET
-            Auth:
-              Authorizer: CognitoJwtAuthorizer
         ListUsers:
           Type: HttpApi
           Properties:

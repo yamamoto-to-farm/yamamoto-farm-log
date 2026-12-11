@@ -2,7 +2,7 @@
 import { loadJSON } from "/common/json.js";
 import { buildExpiredFieldNameSet } from "/common/field-contract.js?v=1";
 import { buildCultivatingFieldSet } from "/common/cultivation.js?v=1";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261210-outlook-1";
+import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261210-outlook-3";
 
 // ▼ デバッグフラグ（true でログ ON）
 const DEBUG_FIELD_LIST = true;

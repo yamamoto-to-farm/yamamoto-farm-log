@@ -6,8 +6,8 @@
 import { loadCSV, normalizeKeys } from "/common/csv.js";
 import { loadJSON } from "/common/json.js";
 import { safeFileName } from "/common/utils.js?v=20260930-1";
-import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261210-1";
-import { escapeOutlookHtml } from "/common/planting-outlook.js?v=20261210-1";
+import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261210-3";
+import { escapeOutlookHtml } from "/common/planting-outlook.js?v=20261210-3";
 import { showInfoModal } from "/common/showInfoModal.js?v=1";
 import { renderYearBlock, renderKpiTable } from "./kpi-render.js?v=20261125-1";
 import { salesApi } from "/sales/sales-api.js?v=20261125-1";
@@ -259,7 +259,7 @@ function showKpiColumnHelp(key) {
   const descriptions = {
     month: ["月", "対象年の月です。月名のリンクをクリックすると、その月のロット別収穫・出荷明細ページへ移動します。"],
     "goal-area": ["目標面積(反)", "annual STEP1計画に登録された、その月の目標面積です。計画未設定の月は「—」を表示します。セル操作はありません。"],
-    "planted-area": ["定植面積(反)", "定植記録の株数・株間・畝間から算出し、収穫予定月ごとに集計した面積です。数値セルをクリックすると、根拠となる定植記録・播種日・面積と合計を表示します。"],
+    "planted-area": ["定植面積(反)", "定植記録の株数・株間・畝間から算出し、作付け計画の収穫予定月で集計した面積です。最新の見込み月を変更しても、この面積と当初の集計月は変わりません。<br><br>数値をクリックすると、定植記録・面積と合計、収穫見込み・残り見込み・作況・確認日を一覧で確認できます。定植日は定植情報、収穫見込み・残り見込み・作況・確認日は作況の確認・編集を開きます。<br><br>一覧の残り見込みは、確認日より後の同じ作付け・同じ月の出荷基数を自動控除して表示します。"],
     "harvest-area": ["収穫面積(反)", "出荷実績を作付けごとに定植面積へ按分し、その月に出荷があった作付けの面積を集計した値です。表示のみです。"],
     "area-diff": ["差分(反)", "収穫面積から定植面積を引いた値です。プラスは収穫面積が定植面積を上回り、マイナスはまだ収穫面積に計上されていない定植面積があることを示します。表示のみです。"],
     "target-kg": ["目標収量(kg)", "annual STEP1計画の目標面積と月別基準収量から算出した目標収量です。annualの設定値を優先します。表示のみです。"],

@@ -1,8 +1,7 @@
 // common/planting-detail.js
 // 定植記録の詳細モーダルを共通化（定植一覧・播種一覧など複数ページから同じ内容を表示するため）
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
-import { showInfoModal } from "/common/showInfoModal.js?v=20261209-outlook-1";
-import { OUTLOOK_STATUSES, calculateOutlookUnits, calculateContainerCapacity, outlookAllocation, escapeOutlookHtml, ensureOutlookStyles, loadPlantingOutlooks, savePlantingOutlook } from "/common/planting-outlook.js?v=20261210-1";
+import { OUTLOOK_STATUSES, calculateOutlookUnits, calculateContainerCapacity, outlookAllocation, escapeOutlookHtml, ensureOutlookStyles, loadPlantingOutlooks, savePlantingOutlook } from "/common/planting-outlook.js?v=20261210-3";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
 
 let plantingRowsCache = null;
@@ -261,7 +260,7 @@ function showOutlookCalculator({ planting, trigger, onApply }) {
 }
 
 // plantingRefOrList: 単一の plantingRef、または複数まとめて切り替え表示したい場合は配列を渡す
-export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = false, index = 0, onSaved, onClose } = {}) {
+export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = false, index = 0, onClose } = {}) {
   const refs = Array.isArray(plantingRefOrList) ? plantingRefOrList : [plantingRefOrList];
   const safeIndex = Math.min(Math.max(index, 0), Math.max(refs.length - 1, 0));
   const currentRef = refs[safeIndex];
@@ -282,37 +281,59 @@ export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = 
     ? `<div style="display:flex; flex-wrap:wrap; gap:8px; margin-top:12px;"><button class="secondary-btn" id="planting-modal-discard-btn" type="button">破棄ページへ</button><a id="planting-modal-csv-link" class="secondary-btn" href="/admin/edit-csv/index.html?type=planting&file=all.csv&search=${encodeURIComponent(currentRef)}">CSVを編集</a></div>`
     : "";
 
-  const canEditOutlook = !!data.planting && ["family", "admin"].includes(window.currentRole);
-  let editorDirty = false, saving = false;
-  const mayClose = () => !saving && (!editorDirty || confirm("作況に未保存の変更があります。破棄して閉じますか？"));
-  if (canEditOutlook) ensureOutlookStyles();
-  showInfoModal(escapeOutlookHtml(data.title), `${data.html}${navHtml}${discardActionHtml}${canEditOutlook
-    ? '<section id="planting-outlook-editor" class="planting-outlook-form" aria-label="最新の作況・収穫見込み"><p>作況を読み込み中…</p></section>' : ""}`,
-  { beforeClose: mayClose, onClose });
+  ensureOutlookStyles();
+  const dialog = document.createElement("dialog");
+  dialog.className = "planting-detail-dialog";
+  dialog.setAttribute("aria-labelledby", "planting-detail-title");
+  dialog.innerHTML = `<h2 id="planting-detail-title">${escapeOutlookHtml(data.title)}</h2>
+    ${data.html}${navHtml}${discardActionHtml}
+    <div class="planting-outlook-actions"><button id="planting-detail-close" class="secondary-btn" type="button">閉じる</button></div>`;
+  dialog.querySelector("#planting-detail-close").onclick = () => dialog.close();
+  dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); }, { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
 
   if (refs.length > 1) {
     document.getElementById("planting-modal-prev")?.addEventListener("click", () => {
-      if (mayClose()) showPlantingDetailModal(refs, { canDiscard, index: safeIndex - 1, onSaved, onClose });
+      dialog.close();
+      showPlantingDetailModal(refs, { canDiscard, index: safeIndex - 1, onClose });
     });
     document.getElementById("planting-modal-next")?.addEventListener("click", () => {
-      if (mayClose()) showPlantingDetailModal(refs, { canDiscard, index: safeIndex + 1, onSaved, onClose });
+      dialog.close();
+      showPlantingDetailModal(refs, { canDiscard, index: safeIndex + 1, onClose });
     });
   }
 
   if (canDiscard && currentRef) {
-    document.getElementById("planting-modal-csv-link")?.addEventListener("click", event => {
-      if (!mayClose()) event.preventDefault();
-    });
     const discardBtn = document.getElementById("planting-modal-discard-btn");
     if (discardBtn) {
       discardBtn.addEventListener("click", () => {
-        if (!mayClose()) return;
         location.href = `/planting/discard-planting.html?ref=${encodeURIComponent(currentRef)}&return=${encodeURIComponent(location.pathname + location.search)}`;
       });
     }
   }
-  if (!canEditOutlook) return;
-  const editor = document.getElementById("planting-outlook-editor");
+}
+
+export async function showPlantingOutlookModal(currentRef, { onSaved, onClose } = {}) {
+  if (!["family", "admin"].includes(window.currentRole)) throw new Error("作況を編集する権限がありません。");
+  const data = await getPlantingDetail(currentRef);
+  if (!data.planting) throw new Error("該当する定植記録がありません。");
+  ensureOutlookStyles();
+  let editorDirty = false, saving = false;
+  const mayClose = () => !saving && (!editorDirty || confirm("作況に未保存の変更があります。破棄して閉じますか？"));
+  const dialog = document.createElement("dialog");
+  dialog.className = "planting-detail-dialog planting-outlook-dialog";
+  dialog.setAttribute("aria-labelledby", "planting-outlook-title");
+  dialog.innerHTML = `<h2 id="planting-outlook-title">最新の作況・収穫見込み</h2>
+    <p>${escapeOutlookHtml(data.planting.field)}・${escapeOutlookHtml(data.planting.variety)}（定植日：${escapeOutlookHtml(data.planting.plantDate)}）</p>
+    <section id="planting-outlook-editor" class="planting-outlook-form" aria-label="最新の作況・収穫見込み"><p>作況を読み込み中…</p></section>
+    <div class="planting-outlook-actions"><button id="planting-outlook-close" class="secondary-btn" type="button">閉じる</button></div>`;
+  dialog.querySelector("#planting-outlook-close").onclick = () => { if (mayClose()) dialog.close(); };
+  dialog.addEventListener("cancel", event => { if (!mayClose()) event.preventDefault(); });
+  dialog.addEventListener("close", () => { dialog.remove(); onClose?.(); }, { once: true });
+  document.body.appendChild(dialog);
+  dialog.showModal();
+  const editor = dialog.querySelector("#planting-outlook-editor");
   const loadEditor = async () => {
     editor.innerHTML = "<p>作況を読み込み中…</p>";
     editorDirty = false;
@@ -323,7 +344,6 @@ export async function showPlantingDetailModal(plantingRefOrList, { canDiscard = 
       let revision = record?.revision || 0;
       let estimatedTotalUnits = record?.estimatedTotalUnits ?? null;
       editor.innerHTML = `
-        <h3>最新の作況・収穫見込み</h3>
         <p class="planting-outlook-note">当初の定植記録は変更しません。確認日までの出荷を除いた「残り基数」を月別に入力してください。確認日より後の出荷は自動で差し引きます。同日の出荷を済ませてから確認してください。</p>
         <p class="planting-outlook-note">作況は遅れ・病害の共有と、収穫見込みを見直す目印です。作況の選択だけでは基数を自動補正しません（収穫終了は残り0基）。確認日は実際に圃場・残り株数を確認した日です。</p>
         <fieldset id="outlook-fields">

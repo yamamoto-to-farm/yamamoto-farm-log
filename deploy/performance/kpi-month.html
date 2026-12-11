@@ -60,15 +60,10 @@
   <script type="module">
     import { renderNavbar } from "/common/header.js?v=1.1";
     import { verifyLocalAuth } from "/common/ui.js";
-    import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
     if (await verifyLocalAuth()) {
       renderNavbar();
-      setupSmartBackButton({
-        elementId: "kpi-month-back-btn",
-        fallbackPath: "/performance/harvest-kpi.html"
-      });
       document.body.style.visibility = "visible";
-      await import("/performance/kpi-month.js?v=20261210-outlook-1");
+      await import("/performance/kpi-month.js?v=20261210-outlook-3");
     }
   </script>
 
@@ -102,10 +97,6 @@
       <tr id="kpi-month-total"></tr>
     </tfoot>
   </table>
-  </div>
-
-  <div class="back-action-slot">
-    <a id="kpi-month-back-btn" href="/performance/harvest-kpi.html" class="secondary-btn unified-back-btn">← 元のページへ戻る</a>
   </div>
 
   <!-- JS 読み込み -->

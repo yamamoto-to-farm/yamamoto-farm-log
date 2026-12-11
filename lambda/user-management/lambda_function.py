@@ -69,12 +69,12 @@ def groups_from_claims(claims):
     return {str(value).strip() for value in values if str(value).strip()}
 
 
-def require_role(claims, allowed_roles=frozenset({"admin"})):
+def require_admin(claims):
     if (claims.get("iss") != EXPECTED_ISSUER or claims.get("client_id") != CLIENT_ID
             or claims.get("token_use") != "access"):
         raise RequestError(401, "Cognitoの認証情報を確認できません。")
-    if not groups_from_claims(claims) & allowed_roles:
-        raise RequestError(403, "この操作を利用する権限がありません。")
+    if "admin" not in groups_from_claims(claims):
+        raise RequestError(403, "管理者のみ利用できます。")
     username = claims.get("username")
     if not isinstance(username, str) or not username or not claims.get("sub"):
         raise RequestError(401, "Cognitoのユーザーを確認できません。")
@@ -86,10 +86,8 @@ def require_role(claims, allowed_roles=frozenset({"admin"})):
         raise
     subject = next((attribute.get("Value") for attribute in user.get("UserAttributes", [])
                     if attribute.get("Name") == "sub"), None)
-    roles = get_role_groups(username)
-    if (not user.get("Enabled") or subject != claims["sub"] or len(roles) != 1
-            or not roles <= allowed_roles or not roles <= groups_from_claims(claims)):
-        raise RequestError(403, "現在有効な権限を確認できません。")
+    if not user.get("Enabled") or subject != claims["sub"] or get_role_groups(username) != {"admin"}:
+        raise RequestError(403, "現在有効な管理者アカウントではありません。")
 
 
 @contextmanager
@@ -377,7 +375,7 @@ def reconcile_workers(users, groups_by_username, metadata):
     return mutate_workers(mutate)
 
 
-def account_list(claims, reconcile=True):
+def account_list(claims):
     users = list_cognito_users()
     groups_by_username = {user.get("Username"): set() for user in users}
     for group in ROLE_GROUPS:
@@ -389,11 +387,10 @@ def account_list(claims, reconcile=True):
     metadata, _ = read_staff_metadata()
     profiles, _ = read_workers()
     profile_by_name = {profile.get("name"): profile for profile in profiles}
-    if reconcile:
-        reconciled = reconcile_workers(users, groups_by_username, metadata)
-        if reconciled != profiles:
-            LOGGER.info("directory-reconciled actor_sub=%s updated_profiles=%s",
-                        claims.get("sub", ""), sum(1 for profile in reconciled if profile_by_name.get(profile.get("name")) != profile))
+    reconciled = reconcile_workers(users, groups_by_username, metadata)
+    if reconciled != profiles:
+        LOGGER.info("directory-reconciled actor_sub=%s updated_profiles=%s",
+                    claims.get("sub", ""), sum(1 for profile in reconciled if profile_by_name.get(profile.get("name")) != profile))
 
     accounts = []
     for user in users:
@@ -684,18 +681,10 @@ def client_error_response(error):
 def lambda_handler(event, context):
     claims = claims_from_event(event)
     try:
-        route = event.get("routeKey", "")
-        if route == "GET /shift-employees":
-            roles = frozenset({"admin", "family"})
-            require_role(claims, roles)
-            with management_lock():
-                require_role(claims, roles)
-                accounts = account_list(claims, reconcile=False)["users"]
-                fields = ("username", "displayName", "employeeNumber", "employmentStatus")
-                return response(200, {"employees": [{key: account[key] for key in fields} for account in accounts]})
-        require_role(claims)
+        require_admin(claims)
         with management_lock():
-            require_role(claims)
+            require_admin(claims)
+            route = event.get("routeKey", "")
             if route == "GET /users":
                 return response(200, account_list(claims))
             if route == "POST /users":

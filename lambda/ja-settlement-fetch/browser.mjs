@@ -11,14 +11,6 @@ const fontDirectory = path.dirname(require.resolve("@fontsource-variable/noto-sa
 const origin = "https://members.aichi-ja.or.jp";
 const title = "販売代金精算通知書";
 
-export class SettlementBrowserError extends Error {
-  constructor(step, cause) {
-    super(`JA browser operation failed: ${step}`, { cause });
-    this.step = step;
-    this.reason = cause?.name === "TimeoutError" ? "timeout" : "failed";
-  }
-}
-
 export function compact(text) {
   return text.normalize("NFKC").replace(/\s/g, "");
 }
@@ -72,16 +64,13 @@ export async function validatePdf(pdf, number) {
 }
 
 async function withPage(credentials, browserOverride, action) {
-  let step = "browser_launch";
-  let browser;
+  const browser = browserOverride || await playwright.launch({
+    args: chromium.args,
+    executablePath: await chromium.executablePath(),
+    headless: true,
+  });
   let context;
   try {
-    browser = browserOverride || await playwright.launch({
-      args: chromium.args,
-      executablePath: await chromium.executablePath(),
-      headless: true,
-    });
-    step = "browser_context";
     context = await browser.newContext();
     let blocked = false;
     await context.route("**/*", async (route) => {
@@ -106,40 +95,30 @@ async function withPage(credentials, browserOverride, action) {
     });
 
     const page = await context.newPage();
-    step = "login_page";
     const login = await page.goto(`${origin}/k/th/index.html`, { waitUntil: "load" });
     if (!login?.ok()) throw new Error("JAログイン画面を取得できません。");
-    step = "login_form";
     await page.locator("form[name=frmLogin] input[name=UAD]").fill(credentials.username);
     await page.locator("form[name=frmLogin] input[name=PASS]").fill(credentials.password);
-    step = "login_submit";
     await Promise.all([
       page.waitForNavigation({ waitUntil: "load" }),
       page.locator("form[name=frmLogin] input[type=submit]").click(),
     ]);
 
-    step = "report";
     const result = await action(page);
-    step = "external_resources";
     if (blocked) throw new Error("許可されていない外部リソースが要求されました。");
     return result;
-  } catch (error) {
-    throw error instanceof SettlementBrowserError ? error : new SettlementBrowserError(step, error);
   } finally {
     try {
       if (context) await context.close();
     } finally {
-      if (!browserOverride && browser) await browser.close();
+      if (!browserOverride) await browser.close();
     }
   }
 }
 
 async function listingPage(page, year, pageNumber = 1) {
-  let step = "listing_navigation";
-  try {
     const listing = await page.goto(`${origin}/kumex/report?hid=contentlist&id=HSB102`, { waitUntil: "load" });
     if (!listing?.ok()) throw new Error("通知書一覧を取得できません。");
-    step = "listing_years";
     const years = await page.locator("select[name=year] option").evaluateAll((options) =>
       options.map((option) => option.value));
     if (!years.length || years.some((year) => !/^\d{4}$/.test(year))) {
@@ -147,7 +126,6 @@ async function listingPage(page, year, pageNumber = 1) {
     }
     const selectedYear = year || years.toSorted().at(-1);
     if (!years.includes(selectedYear)) return { rows: [], hasNext: false, year: selectedYear };
-    step = "listing_year_change";
     if (await page.locator("select[name=year]").inputValue() !== selectedYear) {
       await page.selectOption("select[name=year]", selectedYear);
       await Promise.all([
@@ -155,14 +133,12 @@ async function listingPage(page, year, pageNumber = 1) {
         page.evaluate(() => fChangeYear()),
       ]);
     }
-    step = "listing_pagination";
     if (pageNumber > 1) {
       const listingUrl = `${origin}/kumex/report?hid=contentlist&id=HSB102&year=${selectedYear}&page=${pageNumber}`;
       const response = await page.goto(listingUrl, { waitUntil: "load" });
       if (!response?.ok() || await page.locator("select[name=year]").inputValue() !== selectedYear) {
         throw new Error("通知書一覧のページを取得できません。");
       }
-      step = "listing_reports";
     }
     const rows = await page.locator("a[onclick*='fOpenReport']").evaluateAll((links) =>
       links.map((link) => link.getAttribute("onclick")));
@@ -172,9 +148,6 @@ async function listingPage(page, year, pageNumber = 1) {
       links.some(link => link.textContent.trim() === "次へ"));
     if (hasNext && !rows.length) throw new Error("通知書一覧のページが空です。");
     return { rows, hasNext, year: selectedYear };
-  } catch (error) {
-    throw new SettlementBrowserError(step, error);
-  }
 }
 
 export async function discover(credentials, year, pageNumber, browserOverride) {

@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/common/css/main.css?v=1">
   <link rel="stylesheet" href="/finance/finance.css?v=20261121-paper-invoices-4">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
-  <link rel="stylesheet" href="./sales.css?v=20261209-1">
+  <link rel="stylesheet" href="./sales.css?v=20261127-1">
 </head>
 <body class="recent-page recent-page--wide">
   <main id="page-area" class="page-container" hidden>
@@ -43,10 +43,7 @@
         <div class="finance-summary" id="summary"></div>
         <div id="matching"></div>
         <h3>月別推移（取得済み）</h3>
-        <p id="trend-note" class="finance-note">棒は品名別の税抜売上、下の数字は平均単価（販売額÷精算数量）です。選択期間の出荷日・取得済み分のみを集計し、当月には「月途中」と表示します。横に収まらない場合はスクロールできます。</p>
-        <div id="trend-legend" class="sales-trend-legend"></div>
-        <div id="trends" class="sales-trends" tabindex="0" role="region" aria-label="月別売上グラフ"></div>
-        <p id="trend-detail" class="finance-note" aria-live="polite"></p>
+        <div id="trends" class="sales-trends"></div>
         <div class="finance-scroll" tabindex="0" role="region" aria-label="月別売上">
           <table><caption>出荷月・品名別（税抜）</caption><thead><tr><th>出荷月</th><th>品名</th><th>数量</th><th>販売額</th><th>平均単価</th></tr></thead><tbody id="monthly"></tbody></table>
         </div>
@@ -66,7 +63,7 @@
       </section>
     </div>
   </main>
-  <script type="module" src="./sales.js?v=20261209-1"></script>
+  <script type="module" src="./sales.js?v=20261126-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

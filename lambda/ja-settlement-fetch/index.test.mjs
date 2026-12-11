@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
 import lambdaChromium from "@sparticuz/chromium";
-import { capture, discover, latestReport, parseReports, SettlementBrowserError } from "./browser.mjs";
+import { capture, latestReport, parseReports } from "./browser.mjs";
 import { createHandler } from "./index.mjs";
 import { parseSales } from "./sales-parser.mjs";
 
@@ -125,34 +125,6 @@ test("API checks access, writes once and handles duplicate", async () => {
   assert.equal(writes[0].IfNoneMatch, "*");
   s3.send = async () => { throw { $metadata: { httpStatusCode: 412 } }; };
   assert.equal(JSON.parse((await fn(event())).body).status, "already_saved");
-});
-
-test("browser failures identify the operation without logging credentials or raw errors", async (t) => {
-  const raw = new Error("sensitive-password https://example.invalid/?token=private");
-  raw.name = "TimeoutError";
-  const browser = { newContext: async () => { throw raw; } };
-  let failure;
-  await assert.rejects(discover({ username: "dummy", password: "sensitive-password" }, "2026", 1, browser),
-    error => {
-      failure = error;
-      assert.ok(error instanceof SettlementBrowserError);
-      assert.equal(error.step, "browser_context");
-      assert.equal(error.reason, "timeout");
-      return true;
-    });
-  const logs = [];
-  t.mock.method(console, "error", (...args) => logs.push(args));
-  const fn = createHandler({
-    s3: {}, bucket: "private", secretId: "secret",
-    secrets: { send: async () => ({ SecretString: '{"username":"dummy","password":"sensitive-password"}' }) },
-    discoverReports: async () => { throw failure; },
-  });
-  const result = await fn({
-    ...event(), routeKey: "POST /settlements/discover", body: '{"year":"2026","page":1}',
-  });
-  assert.equal(result.statusCode, 502);
-  assert.deepEqual(logs, [["Settlement capture failed at listing.", { step: "browser_context", reason: "timeout" }]]);
-  assert.doesNotMatch(JSON.stringify({ logs, result }), /sensitive-password|token=private/);
 });
 
 test("capture logs in, renders Japanese PDF and checks document identity", async () => {

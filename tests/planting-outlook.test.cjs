@@ -162,14 +162,14 @@ test("only missing outlook files are new documents; malformed files and save con
   await assert.rejects(context.savePlantingOutlook("A", original, 1), /権限/);
 });
 
-test("shared planting modal retains the month's filter and updated outlook on return from detail", async () => {
+test("monthly list opens separate detail and outlook dialogs and preserves refreshed values", async () => {
   const context = setup();
   const nodes = {}, buttons = [];
   const node = () => ({
     isConnected: true, scrollTop: 0, scrollLeft: 0, textContent: "", innerHTML: "",
     appendChild() {}, remove() { this.isConnected = false; }, focus() {},
     querySelector: selector => nodes[selector.slice(1)] ||= node(),
-    querySelectorAll: selector => selector === ".planting-plan-date" ? buttons : [],
+    querySelectorAll: selector => selector === ".planting-plan-link" ? buttons : [],
   });
   context.document = {
     activeElement: { focus() {} }, getElementById: () => null,
@@ -179,13 +179,16 @@ test("shared planting modal retains the month's filter and updated outlook on re
   context.escape = vm.runInContext("escapeOutlookHtml", context);
   context.loadPlantingOutlooks = async () => ({ schemaVersion: 1, lots: {} });
   context.calcAreaTanFromPlantingRow = () => 1.25;
-  context.printInline = () => {};
+  let printArgs;
+  context.printInline = (...args) => { printArgs = args; };
   context.loadCSV = async () => [];
   context.normalizeKeys = rows => rows;
-  let options, focused = false;
-  context.showPlantingDetailModal = async (_ref, value) => { options = value; };
+  let options, focused = false, opened;
+  context.showPlantingDetailModal = async (_ref, value) => { opened = "detail"; options = value; };
+  context.showPlantingOutlookModal = async (_ref, value) => { opened = "outlook"; options = value; };
   vm.runInContext(strip(read("common/planting-plan-modal.js")), context);
-  buttons.push({ dataset: { ref: "A" }, focus() { focused = true; } });
+  buttons.push({ dataset: { ref: "A", kind: "date" }, focus() { focused = true; } },
+    ...["outlook", "remaining", "status", "checked"].map(kind => ({ dataset: { ref: "A", kind }, focus() { focused = true; } })));
   await context.showMonthlyPlantingModal({
     month: "2026-12", plantingRows: [{ plantingRef: "A", plantDate: "2026-08-21", field: "<field>", variety: "V",
       quantity: "100", harvestPlanYM: "2026-12" }], seedRows: [], weightRows: [],
@@ -197,9 +200,23 @@ test("shared planting modal retains the month's filter and updated outlook on re
   assert.match(content.innerHTML, /収穫見込み\(月・週\)/);
   assert.match(content.innerHTML, /2026-12の残り見込み\(基\)/);
   assert.match(content.innerHTML, /未入力/);
+  assert.match(content.innerHTML, /<th>作況<\/th><th>確認日<\/th>/);
   assert.doesNotMatch(content.innerHTML, /取得エラー|未確認・取得不可/);
+  nodes["planting-plan-print-btn"].onclick();
+  assert.equal(printArgs[2].pageSize, "A4 landscape");
+  assert.match(printArgs[2].extraCss, /planting-plan-link.*display: inline !important/);
+  assert.doesNotMatch(content.innerHTML, /class="planting-plan-table"/);
   content.scrollTop = 90;
   await buttons[0].onclick();
+  assert.equal(opened, "detail");
+  assert.equal(options.onSaved, undefined);
+  options.onClose();
+  for (const button of buttons.slice(1)) {
+    await button.onclick();
+    assert.equal(opened, "outlook");
+    options.onClose();
+  }
+  await buttons[1].onclick();
   await options.onSaved(record());
   assert.equal(content.scrollTop, 90);
   assert.match(content.innerHTML, /20基/);
@@ -407,7 +424,7 @@ test("invalid dimensions, measurements, and browser storage failures do not bloc
   assert.match(controls["#outlook-capacity-storage"].textContent, /読み込めません.*access denied/);
 });
 
-test("detail editor preserves conflicts, blocks closing during saves and updates its parent only after confirmed persistence", async () => {
+test("separate outlook dialog preserves conflicts, blocks closing during saves and updates its parent after persistence", async () => {
   const context = setup(), controls = {}, monthRows = [];
   const control = () => ({ value: "", disabled: false, textContent: "", children: [], appendChild(child) { this.children.push(child); } });
   const editor = {
@@ -415,25 +432,30 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
     querySelector: selector => controls[selector] ||= control(),
     querySelectorAll: () => monthRows,
   };
-  let modalOptions, savedToParent, pending, calls = 0;
+  let dialog, savedToParent, pending, calls = 0, closed = false;
   context.confirm = () => false;
   context.console = { error() {} };
   context.document = {
-    getElementById: id => id === "planting-outlook-editor" ? editor : undefined,
-    createElement: () => {
+    getElementById: () => ({}),
+    createElement: tag => {
+      if (tag === "dialog") return dialog = {
+        innerHTML: "", events: {}, setAttribute() {}, addEventListener(event, handler) { this.events[event] = handler; },
+        querySelector: selector => selector === "#planting-outlook-editor" ? editor : controls[selector] ||= control(),
+        showModal() { this.open = true; }, close() { this.open = false; this.events.close?.(); },
+        remove() {},
+      };
       const inputs = {};
       const row = { innerHTML: "", querySelector: selector => inputs[selector] ||= control(),
         remove() { monthRows.splice(monthRows.indexOf(this), 1); } };
       return row;
     },
-    head: { appendChild() {} },
+    head: { appendChild() {} }, body: { appendChild() {} },
   };
-  context.showInfoModal = (_title, _html, options) => { modalOptions = options; };
   context.loadCSV = async path => path.includes("/planting/") ? [{ plantingRef: "A", harvestPlanYM: "2026-12", quantity: "100" }] : [];
   context.normalizeKeys = rows => rows;
   context.loadJSON = async () => ({ schemaVersion: 1, lots: { A: record() } });
   vm.runInContext(strip(read("common/planting-detail.js")), context);
-  await context.showPlantingDetailModal("A", { onSaved: value => { savedToParent = value; } });
+  await context.showPlantingOutlookModal("A", { onSaved: value => { savedToParent = value; }, onClose: () => { closed = true; } });
   const row = controls["#outlook-months"].children[0];
   monthRows.push(row);
   let calculator;
@@ -467,12 +489,14 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
   assert.match(row.querySelector(".outlook-allocation").textContent, /残り15基/);
   row.querySelector(".outlook-units").value = "17";
   editor.oninput();
-  assert.equal(modalOptions.beforeClose(), false);
+  controls["#planting-outlook-close"].onclick();
+  assert.equal(dialog.open, true);
   context.saveApiRequest = async () => ({ ok: false, status: 409, json: async () => ({ error: "別の更新があります" }) });
   await controls["#outlook-save"].onclick();
   assert.match(controls["#outlook-save-status"].textContent, /別の更新.*\n入力は残しています/);
   assert.equal(row.querySelector(".outlook-units").value, "17");
-  assert.equal(modalOptions.beforeClose(), false);
+  controls["#planting-outlook-close"].onclick();
+  assert.equal(dialog.open, true);
   assert.equal(savedToParent, undefined);
   context.saveApiRequest = async (_path, body) => {
     calls++;
@@ -487,7 +511,9 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
   await controls["#outlook-save"].onclick();
   assert.equal(calls, 1);
   assert.equal(controls["#outlook-fields"].disabled, true);
-  assert.equal(modalOptions.beforeClose(), false);
+  let prevented = false;
+  dialog.events.cancel({ preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
   pending();
   await save;
   assert.equal(savedToParent.revision, 2);
@@ -495,5 +521,7 @@ test("detail editor preserves conflicts, blocks closing during saves and updates
   assert.equal(savedToParent.estimatedTotalUnits, 40);
   assert.equal(controls["#outlook-save-status"].textContent, "保存しました。");
   assert.equal(controls["#outlook-fields"].disabled, false);
-  assert.equal(modalOptions.beforeClose(), true);
+  controls["#planting-outlook-close"].onclick();
+  assert.equal(dialog.open, false);
+  assert.equal(closed, true);
 });

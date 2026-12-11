@@ -1,9 +1,9 @@
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
-import { printInline } from "/common/utils.js?v=20260930-1";
+import { printInline } from "/common/utils.js?v=20261210-3";
 import { calcAreaTanFromPlantingRow } from "/performance/kpi-utils.js?v=20261001-1";
-import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261210-outlook-1";
+import { showPlantingDetailModal, showPlantingOutlookModal } from "/common/planting-detail.js?v=20261210-outlook-3";
 import { OUTLOOK_STATUSES, escapeOutlookHtml as escape, ensureOutlookStyles, loadPlantingOutlooks,
-  remainingForMonth, selectMonthlyPlantings } from "/common/planting-outlook.js?v=20261210-1";
+  remainingForMonth, selectMonthlyPlantings } from "/common/planting-outlook.js?v=20261210-3";
 
 export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, weightRows, varieties = null,
   includeMoved = true, onSaved } = {}) {
@@ -18,7 +18,7 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
   bg.innerHTML = `<div class="modal planting-plan-modal" role="dialog" aria-modal="true" aria-labelledby="planting-plan-title">
     <button class="modal-close" id="planting-plan-close" type="button" aria-label="閉じる">×</button>
     <div id="planting-plan-print"><h3 id="planting-plan-title">${escape(month)} 収穫予定の定植記録</h3>
-      <p class="planting-outlook-note">${includeMoved ? "作付け計画の収穫予定または最新の収穫見込みが対象月の作付けです。" : "作付け計画の収穫予定月で集計しています。KPIの定植面積は変更しません。"} 定植日から作況・見込みを確認・編集できます。</p>
+      <p class="planting-outlook-note">${includeMoved ? "作付け計画の収穫予定または最新の収穫見込みが対象月の作付けです。" : "作付け計画の収穫予定月で集計しています。KPIの定植面積は変更しません。"} 定植日は定植情報、収穫見込み・残り見込み・作況・確認日は作況の確認・編集を開きます。</p>
       <p id="planting-plan-error" class="planting-outlook-error" role="status"></p>
       <div id="planting-plan-content" class="planting-plan-scroll" tabindex="0" role="region" aria-label="月別作付け一覧">読み込み中…</div>
     </div>
@@ -30,7 +30,15 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
   const close = () => { bg.remove(); origin?.focus(); };
   find("planting-plan-close").onclick = find("planting-plan-done").onclick = close;
   bg.onclick = event => { if (event.target === bg) close(); };
-  find("planting-plan-print-btn").onclick = () => printInline("#planting-plan-print", `${month} 収穫予定の定植記録`);
+  find("planting-plan-print-btn").onclick = () => printInline("#planting-plan-print", `${month} 収穫予定の定植記録`, {
+    pageSize: "A4 landscape",
+    extraCss: `
+      #planting-plan-print, #planting-plan-content { overflow: visible !important; max-height: none !important; break-inside: auto !important; }
+      #planting-plan-print .planting-monthly-table { width: 100%; table-layout: fixed; font-size: 9px; }
+      #planting-plan-print .planting-monthly-table th, #planting-plan-print .planting-monthly-table td { padding: 3px; overflow-wrap: anywhere; }
+      #planting-plan-print .planting-plan-link { display: inline !important; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+    `,
+  });
   let plantings = plantingRows, seeds = seedRows, weights = weightRows, outlooks = null, errors = [];
   const render = () => {
     if (!bg.isConnected) return;
@@ -40,9 +48,9 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
     find("planting-plan-title").textContent = `${month} 収穫予定の定植記録（${rows.length}件）`;
     find("planting-plan-error").textContent = errors.join("\n");
     const total = rows.reduce((sum, row) => sum + calcAreaTanFromPlantingRow(row), 0);
-    scroll.innerHTML = rows.length ? `<table class="planting-plan-table"><thead><tr>
+    scroll.innerHTML = rows.length ? `<table class="planting-monthly-table"><thead><tr>
       <th>定植日</th><th>圃場・品種</th><th>播種日</th><th>株数</th><th>面積(反)</th><th>収穫予定(作付け計画)</th>
-      <th>収穫見込み(月・週)</th><th>${escape(month)}の残り見込み(基)</th><th>作況・確認日</th>
+      <th>収穫見込み(月・週)</th><th>${escape(month)}の残り見込み(基)</th><th>作況</th><th>確認日</th>
       </tr></thead><tbody>${rows.map(row => {
       const record = outlooks?.lots[row.plantingRef];
       const remaining = outlooks && weights ? remainingForMonth(record, month, row.plantingRef, weights) : null;
@@ -52,40 +60,46 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
         : `${remaining.units.toLocaleString("ja-JP")}基${remaining.overrun ? "（見込み超過・要再確認）" : ""}`;
       const dates = [...new Set(String(row.seedRef || "").split(/[\/,]/).map(ref => seeds.find(seed =>
         String(seed.seedRef || "").replace(/\s+/g, "") === ref.replace(/\s+/g, ""))?.seedDate).filter(Boolean))];
-      return `<tr><td><button class="planting-plan-date" type="button" data-ref="${escape(row.plantingRef)}"${row.plantingRef ? "" : " disabled"}>${escape(row.plantDate || "未登録")}</button></td>
+      const button = (kind, content, label) => `<button class="planting-plan-link planting-plan-${kind}" type="button" data-ref="${escape(row.plantingRef)}" data-kind="${kind}" aria-label="${escape(label)}"${row.plantingRef ? "" : " disabled"}>${content}</button>`;
+      return `<tr><td>${button("date", escape(row.plantDate || "未登録"), `${row.plantDate || "未登録"}の定植情報`)}</td>
         <td><a href="/fields/index.html?field=${encodeURIComponent(row.field || "")}">${escape(row.field)}</a><br>
         <a href="/varieties/index.html?variety=${encodeURIComponent(row.variety || "")}">${escape(row.variety)}</a></td>
         <td>${dates.map(escape).join("<br>") || "未登録"}</td><td>${Number(row.quantity || 0).toLocaleString("ja-JP")}</td>
         <td>${calcAreaTanFromPlantingRow(row).toFixed(2)}</td><td>${escape(row.harvestPlanYM || "未設定")}</td>
-        <td>${record?.months.map(item => `${escape(item.month)}${item.week ? ` 第${item.week}週` : ""}`).join("<br>") || "—"}</td>
-        <td>${remainingText}</td>
-        <td>${escape(!outlooks ? "取得エラー" : record ? OUTLOOK_STATUSES[record.status] : "未入力")}<br>${escape(record?.checkedDate || "—")}</td></tr>`;
-    }).join("")}</tbody><tfoot><tr><th colspan="4">合計</th><th>${total.toFixed(2)}</th><td colspan="4"></td></tr></tfoot></table>`
+        <td>${button("outlook", record?.months.map(item => `${escape(item.month)}${item.week ? ` 第${item.week}週` : ""}`).join("<br>") || "—", "収穫見込みを確認・編集")}</td>
+        <td>${button("remaining", escape(remainingText), "残り見込みを確認・編集")}</td>
+        <td>${button("status", escape(!outlooks ? "取得エラー" : record ? OUTLOOK_STATUSES[record.status] : "未入力"), "作況を確認・編集")}</td>
+        <td>${button("checked", escape(record?.checkedDate || "—"), "確認日を確認・編集")}</td></tr>`;
+    }).join("")}</tbody><tfoot><tr><th colspan="4">合計</th><th>${total.toFixed(2)}</th><td colspan="5"></td></tr></tfoot></table>`
       : "<p>該当する定植記録はありません。</p>";
     scroll.scrollTop = top;
     scroll.scrollLeft = left;
-    scroll.querySelectorAll(".planting-plan-date").forEach(button => {
+    scroll.querySelectorAll(".planting-plan-link").forEach(button => {
       button.onclick = async () => {
         bg.inert = true;
         try {
-          await showPlantingDetailModal(button.dataset.ref, {
-            canDiscard: window.currentRole === "admin",
-            onSaved: async saved => {
+          const options = {
+            onClose: () => {
+              bg.inert = false;
+              const target = [...scroll.querySelectorAll(".planting-plan-link")].find(node =>
+                node.dataset.ref === button.dataset.ref && node.dataset.kind === button.dataset.kind);
+              (target || find("planting-plan-done")).focus();
+            },
+          };
+          if (button.dataset.kind === "date") {
+            await showPlantingDetailModal(button.dataset.ref, { ...options, canDiscard: window.currentRole === "admin" });
+          } else {
+            await showPlantingOutlookModal(button.dataset.ref, { ...options, onSaved: async saved => {
               if (!outlooks) outlooks = { schemaVersion: 1, lots: {} };
               outlooks.lots[button.dataset.ref] = saved;
               render();
               await onSaved?.(button.dataset.ref, saved);
-            },
-            onClose: () => {
-              bg.inert = false;
-              const target = [...scroll.querySelectorAll(".planting-plan-date")].find(node => node.dataset.ref === button.dataset.ref);
-              (target || find("planting-plan-done")).focus();
-            },
-          });
+            } });
+          }
         } catch (error) {
           bg.inert = false;
           console.error("[planting-plan] detail failed", error);
-          find("planting-plan-error").textContent = `定植詳細を取得できません：${error.message}`;
+          find("planting-plan-error").textContent = `詳細を表示できません：${error.message}`;
         }
       };
     });

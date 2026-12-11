@@ -9,9 +9,6 @@ and never uses those fields to grant application access.
 
 - `GET /users`: admin-only Cognito account list, with profile names joined from
   `data/workers.json`. Email addresses are not returned.
-- `GET /shift-employees`: admin/family read-only list containing only username
-  (for linking shift settings), display name, employee number and employment
-  status. It verifies the current Cognito role and does not reconcile profiles.
 - `POST /users`: creates a Cognito user with a suppressed email invitation,
   assigns exactly one role group, and returns a one-time temporary password.
   An optional `employeeNumber` is stored in the private staff metadata.
@@ -44,7 +41,7 @@ Copy the `ApiBaseUrl` stack output into
 `deploy/admin/users-api-config.js`. Do not publish the static `deploy` directory
 until the authenticated save API has also been configured and the legacy
 unauthenticated save endpoints are blocked; see `lambda/save-api/README.md`.
-The API uses a Cognito JWT authorizer and checks both the permitted group
+The API uses a Cognito JWT authorizer and checks both the verified `admin` group
 claim and the current Cognito account state and groups in Lambda. Its
 execution role is limited to the configured user pool, `data/workers.json`,
 and the management lock object.
@@ -57,8 +54,7 @@ lease. Cognito console operations do not participate in this lock.
 The stack creates a versioned, public-access-blocked S3 bucket for employee
 numbers and leave status. This bucket is retained on stack deletion or
 replacement; preserve and restore its contents when migrating stacks. Only the
-user-management API accesses it; the shift employee list exposes the limited
-fields above to authorized family members. The public `data/workers.json` does not
+admin management API accesses it. The public `data/workers.json` does not
 include those fields, but its `availableForWork` flag indicates whether each
 person is selectable for work. Work-entry and daily-plan selectors omit
 unavailable people; existing work records and shift configuration are retained.

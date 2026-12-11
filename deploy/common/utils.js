@@ -107,11 +107,11 @@ export async function resolveFieldFromFileName(fileName) {
 /* ============================================================
    印刷ユーティリティ（全ページ共通）
 ============================================================ */
-export async function printInline(selector, title = "印刷") {
+export async function printInline(selector, title = "印刷", { pageSize: requestedPageSize, extraCss = "" } = {}) {
   const target = document.querySelector(selector);
   if (!target) return;
 
-  const pageSize = String(window.__printPageSize || "A4").trim() || "A4";
+  const pageSize = String(requestedPageSize || window.__printPageSize || "A4").trim() || "A4";
   const pageMargin = String(window.__printPageMargin || "12mm").trim() || "12mm";
 
   // 親側で折りたたみ解除（念のため）
@@ -424,7 +424,7 @@ export async function printInline(selector, title = "印刷") {
 
   const styleEl = doc.createElement("style");
   styleEl.id = "print-inline-style";
-  styleEl.appendChild(doc.createTextNode(printCss));
+  styleEl.appendChild(doc.createTextNode(printCss + "\n" + extraCss));
   head.appendChild(styleEl);
 
   // 対象ノードを深くコピーして iframe に挿入

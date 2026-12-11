@@ -184,33 +184,6 @@ class UserManagementTests(unittest.TestCase):
         self.assertEqual(result["statusCode"], 403)
         self.assertEqual(self.cognito.calls, [])
 
-    def test_shift_employee_list_allows_only_current_admin_or_family_and_returns_limited_fields(self):
-        self.cognito.users["family-user"] = {
-            "Username": "family-user", "Enabled": True,
-            "UserAttributes": [{"Name": "sub", "Value": "family-sub"}],
-        }
-        self.cognito.groups["family"] = {"family-user"}
-        self.s3.metadata = json.dumps({"worker-user": {"employeeNumber": "Y001", "onLeave": True}}).encode()
-        request = event("GET /shift-employees", groups=("family",))
-        claims = request["requestContext"]["authorizer"]["jwt"]["claims"]
-        claims.update(username="family-user", sub="family-sub")
-        before = list(self.s3.workers)
-        result = self.invoke(request)
-        self.assertEqual(result["statusCode"], 200)
-        employees = {employee["username"]: employee for employee in result["body"]["employees"]}
-        self.assertEqual(employees["worker-user"], {
-            "username": "worker-user", "displayName": "作業者",
-            "employeeNumber": "Y001", "employmentStatus": "on_leave",
-        })
-        self.assertEqual(self.s3.workers, before)
-        self.assertEqual(self.invoke(event("GET /shift-employees", groups=("worker",)))["statusCode"], 403)
-        self.assertEqual(self.invoke({**request, "routeKey": "GET /users"})["statusCode"], 403)
-        self.cognito.groups["family"].remove("family-user")
-        self.assertEqual(self.invoke(request)["statusCode"], 403)
-        self.cognito.groups["family"].add("family-user")
-        self.cognito.users["family-user"]["Enabled"] = False
-        self.assertEqual(self.invoke(request)["statusCode"], 403)
-
     def test_stale_admin_token_cannot_manage_users_after_demotion_or_disabling(self):
         self.cognito.groups["admin"].remove("admin-user")
         self.assertEqual(self.invoke(event("GET /users"))["statusCode"], 403)

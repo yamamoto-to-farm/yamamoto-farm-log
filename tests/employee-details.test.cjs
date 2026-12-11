@@ -40,11 +40,11 @@ function fixture(staff, options = {}) {
   const state = {
     config: { base_hourly: 1250, staff, _revision: '"v1"' },
     members: options.members || [{ worker: "alice", name: "Alice", linked: false, pending: null }],
-    posts: [], lineCalls: [], userCalls: [], conflict: false, allowConfirm: true,
+    posts: [], lineCalls: [], userCalls: [], conflict: false,
   };
   const context = vm.createContext({
     document, console, structuredClone, Intl, Date,
-    confirm: () => state.allowConfirm,
+    confirm: () => true,
     config: { api: "/api" },
     ensureToken: async () => "test",
     navigator: { clipboard: { writeText: async () => {} } },
@@ -71,8 +71,6 @@ function fixture(staff, options = {}) {
   });
   vm.runInContext(`${staffSource}\n${detailsSource}`, context);
   const open = context.initializeEmployeeDetails({
-    shiftOnly: Boolean(options.shiftOnly),
-    onShiftSaved: options.onShiftSaved,
     request: async (path, request) => {
       state.userCalls.push({ path, request });
       return { temporaryPassword: "temporary" };
@@ -88,53 +86,14 @@ function fixture(staff, options = {}) {
   return { open, state, element, fields, weekdays, fire };
 }
 
-test("shift-only dialog saves through the shared form and refreshes the parent", async () => {
-  let refreshed = 0;
-  const f = fixture([{ name: "Alice", hourly: 1300, login: "alice" }], {
-    shiftOnly: true, onShiftSaved: async () => { refreshed++; },
-  });
-  f.open({ username: "alice", displayName: "Alice" });
-  await flush();
-  await flush();
-  assert.equal(f.element("detail-account").textContent, "Alice");
-  assert.equal(f.element("detail-shift-save").hidden, false);
-  f.fields.hourly.value = "1450";
-  await f.fire("detail-shift-form", "submit");
-  assert.equal(f.state.posts[0].staff[0].hourly, 1450);
-  assert.equal(refreshed, 1);
-  assert.equal(f.state.lineCalls.length, 0);
-  assert.equal(f.state.userCalls.length, 0);
-});
-
-test("shift-only dialog reports a failed parent refresh after a successful save", async () => {
-  const f = fixture([{ name: "Alice", hourly: 1300, login: "alice" }], {
-    shiftOnly: true,
-    onShiftSaved: async () => { throw new Error("個別設定は保存済みですが、画面を更新できません。読み直してください。"); },
-  });
-  f.open({ username: "alice", displayName: "Alice" });
-  await flush();
-  await f.fire("detail-shift-form", "submit");
-  assert.equal(f.state.posts.length, 1);
-  assert.match(f.element("detail-shift-status").textContent, /保存済み.*読み直して/);
-});
-
 test("existing unlinked staff is explicitly selected and saved with a revision", async () => {
   const f = fixture([{ name: "Existing", hourly: 1300, login: "", custom: "preserved" }]);
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
   assert.equal(f.element("detail-shift-form").hidden, true);
-  assert.equal(f.element("detail-shift-save").hidden, true);
-  assert.equal(f.element("detail-shift-inherit").hidden, false);
-  assert.equal(f.element("detail-shift-choice-area").hidden, true);
-  assert.equal(f.state.posts.length, 0);
-  await f.fire("detail-shift-inherit");
-  assert.equal(f.element("detail-shift-choice-area").hidden, false);
-  assert.deepEqual(f.element("detail-shift-choice").children.map(item => item.value), ["", "0"]);
   f.element("detail-shift-choice").value = "0";
   await f.fire("detail-shift-choice", "change");
-  assert.equal(f.element("detail-shift-save").hidden, false);
   assert.equal(f.fields.name.value, "Existing");
-  assert.equal(f.state.posts.length, 0);
   f.fields.hourly.value = "1450";
   await f.fire("detail-shift-form", "submit");
   assert.equal(f.state.posts[0].staff[0].login, "alice");
@@ -149,13 +108,9 @@ test("new staff and conflicting updates preserve input without overwriting", asy
   const f = fixture([{ name: "Other", hourly: 1300, login: "other" }]);
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
-  assert.equal(f.element("detail-shift-inherit").hidden, true);
-  assert.equal(f.element("detail-shift-form").hidden, true);
-  assert.equal(f.state.posts.length, 0);
-  await f.fire("detail-shift-add");
-  assert.equal(f.element("detail-shift-form").hidden, false);
-  assert.equal(f.element("detail-shift-link").hidden, true);
-  assert.equal(f.state.posts.length, 0);
+  assert.deepEqual(f.element("detail-shift-choice").children.map(item => item.value), ["", "new"]);
+  f.element("detail-shift-choice").value = "new";
+  await f.fire("detail-shift-choice", "change");
   f.fields.hourly.value = "1500";
   await f.fire("detail-shift-form", "submit");
   assert.equal(f.state.posts[0].staff[1].name, "Alice");
@@ -168,52 +123,12 @@ test("new staff and conflicting updates preserve input without overwriting", asy
   assert.match(f.element("detail-shift-status").textContent, /競合/);
 });
 
-test("reloading a new unsaved shift can be cancelled", async () => {
-  const f = fixture([{ name: "Existing", hourly: 1300, login: "" }]);
-  f.open({ username: "alice", displayName: "Alice" });
-  await flush();
-  await f.fire("detail-shift-add");
-  f.fields.hourly.value = "1450";
-  await f.fire("detail-shift-form", "input");
-  f.state.allowConfirm = false;
-  await f.fire("detail-shift-reload");
-  assert.equal(f.fields.hourly.value, "1450");
-  assert.equal(f.element("detail-shift-form").hidden, false);
-  assert.equal(f.state.posts.length, 0);
-  f.state.allowConfirm = true;
-  await f.fire("detail-shift-reload");
-  assert.equal(f.element("detail-shift-form").hidden, true);
-  assert.equal(f.element("detail-shift-inherit").hidden, false);
-});
-
 test("duplicate staff links are not editable", async () => {
   const f = fixture([{ name: "One", login: "alice" }, { name: "Two", login: "alice" }]);
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
   assert.equal(f.element("detail-shift-form").hidden, true);
-  assert.equal(f.element("detail-shift-save").hidden, true);
   assert.match(f.element("detail-shift-status").textContent, /複数/);
-});
-
-test("shift actions follow the active tab and save the selected weekdays", async () => {
-  const f = fixture([{ name: "Alice", hourly: 1250, login: "alice", fixed_weekdays: ["水"] }]);
-  f.open({ username: "alice", displayName: "Alice" });
-  await flush();
-  assert.equal(f.element("detail-shift-status").textContent, "この従業員の労働条件等を設定します。");
-  assert.equal(f.element("detail-shift-save").hidden, false);
-  assert.equal(f.weekdays[2].checked, true);
-  f.weekdays[2].checked = false;
-  f.weekdays[5].checked = true;
-  f.fields.name.value = "Calendar Alice";
-  await f.fire("detail-shift-form", "submit");
-  assert.equal(f.state.posts[0].staff[0].name, "Calendar Alice");
-  assert.deepEqual(f.state.posts[0].staff[0].fixed_weekdays, ["土"]);
-  await f.fire("detail-tab-line");
-  assert.equal(f.element("detail-shift-save").hidden, true);
-  assert.equal(f.element("detail-shift-reload").hidden, true);
-  await f.fire("detail-tab-shift");
-  assert.equal(f.element("detail-shift-save").hidden, false);
-  assert.equal(f.element("detail-shift-reload").hidden, false);
 });
 
 test("LINE issue, approve and unlink use the selected user and password stays in the dialog", async () => {

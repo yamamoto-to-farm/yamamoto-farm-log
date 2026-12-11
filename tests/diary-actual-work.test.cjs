@@ -174,30 +174,6 @@ test("person-specific view times use a closed details section without altering s
   assert.ok(find(details, node => node.textContent.includes("13:00〜16:30")).length);
   assert.equal(JSON.stringify(work), before);
 });
-test("harvest work link opens the 7-day KPI period from 4 days before to 2 days after the diary date", () => {
-  const context = load("viewCard.js");
-  const resolve = context.resolveWorkTitleLink;
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(resolve("収穫", "2026-12-07"))),
-    { href: "/performance/kpi-month.html?from=2026-12-03&to=2026-12-09", kind: "kpi" }
-  );
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(resolve("収穫", "2026-12-13"))),
-    { href: "/performance/kpi-month.html?from=2026-12-09&to=2026-12-15", kind: "kpi" }
-  );
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(resolve("収穫", "2026-12-06"))),
-    { href: "/performance/kpi-month.html?from=2026-12-02&to=2026-12-08", kind: "kpi" }
-  );
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(resolve("収穫", "invalid-date"))),
-    { href: "/performance/harvest-kpi.html", kind: "kpi" }
-  );
-  assert.deepEqual(
-    JSON.parse(JSON.stringify(resolve("定植", "2026-12-07"))),
-    { href: "/list/list.html", kind: "list" }
-  );
-});
 test("saved diary renders one combined card with expandable amounts and unchanged standalone cards, no data writes", async () => {
   const f = fixture();
   const actual = load("actual-work.js");
