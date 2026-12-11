@@ -11,7 +11,7 @@ function setup() {
     if (!nodes.has(id)) nodes.set(id, {
       value: "", textContent: "", innerHTML: "", disabled: false,
       validity: { badInput: false }, classList: { toggle() {} },
-      querySelectorAll: () => [], close() { this.open = false; }, showModal() { this.open = true; },
+      querySelectorAll: () => [], focus() {}, close() { this.open = false; }, showModal() { this.open = true; },
     });
     return nodes.get(id);
   };
@@ -98,6 +98,72 @@ test("old month JSON gains an empty shipment map without losing entries and unkn
   assert.deepEqual(writes[0].shipments, {});
   assert.equal(writes[0].future, "keep");
   assert.equal(writes[0].days["2026-12-01"][0].note, "old");
+});
+test("monthly contract is saved independently from daily shipments and compared without assuming registration", async () => {
+  const { context, el, writes } = setup();
+  vm.runInContext('data.shipments={"2026-12-16":10,"2026-12-20":8};', context);
+  el("contract-units").value = "18";
+  context.updateContractUnits();
+  assert.equal(el("comparison-contract-gap").textContent, "登録済み出荷予定 − 出荷契約数：0基");
+  el("contract-units").value = "15";
+  context.updateContractUnits();
+  assert.equal(el("comparison-contract-gap").textContent, "登録済み出荷予定 − 出荷契約数：+3基");
+  await context.refreshComparison();
+  await context.save();
+  assert.equal(writes[0].contractUnits, 15);
+  assert.deepEqual(writes[0].shipments, { "2026-12-16": 10, "2026-12-20": 8 });
+  context.fetch = async (url, options) => {
+    if (options?.method === "PUT") { writes.push(JSON.parse(options.body)); return { ok: true }; }
+    if (options?.method === "POST") return { ok: true, json: async () => ({ url: "https://fixture.invalid" }) };
+    return { ok: true, json: async () => writes[0] };
+  };
+  await context.load();
+  assert.equal(el("contract-units").value, 15);
+  assert.equal(el("comparison-contract-gap").textContent, "登録済み出荷予定 − 出荷契約数：+3基");
+  el("contract-units").value = "0";
+  context.updateContractUnits();
+  assert.equal(el("comparison-contract-gap").textContent, "登録済み出荷予定 − 出荷契約数：+18基");
+  el("contract-units").value = "";
+  context.updateContractUnits();
+  assert.match(el("comparison-contract-gap").textContent, /数量が揃っていません/);
+  await context.save();
+  assert.equal(writes[1].contractUnits, null);
+});
+test("invalid contract input blocks saving and invalid stored data blocks overwriting", async () => {
+  for (const raw of ["-1", "1.5", "1e2", "9007199254740992"]) {
+    const { context, el, writes } = setup();
+    el("contract-units").value = raw;
+    context.updateContractUnits();
+    assert.match(el("contract-error").textContent, /0以上の整数/);
+    await context.save();
+    assert.equal(writes.length, 0);
+    assert.match(el("status").textContent, /0以上の整数/);
+  }
+  const { context, el, writes } = setup();
+  context.fetch = async () => ({ ok: true, json: async () => ({ contractUnits: "12" }) });
+  await context.load();
+  await context.save();
+  assert.equal(writes.length, 0);
+  assert.equal(el("save").disabled, true);
+  assert.match(el("status").textContent, /既存データ保護/);
+});
+test("contract input stays locked during save and is restored after a failure", async () => {
+  const { context, el } = setup();
+  el("contract-units").value = "12";
+  context.updateContractUnits();
+  let finish;
+  context.fetch = async (url, options) => {
+    if (options?.method === "PUT") return new Promise(resolve => { finish = resolve; });
+    return { ok: true, json: async () => ({ url: "https://fixture.invalid" }) };
+  };
+  const pending = context.save();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(el("contract-units").disabled, true);
+  finish({ ok: false, status: 500 });
+  await pending;
+  assert.equal(el("contract-units").disabled, false);
+  assert.equal(el("contract-units").value, "12");
+  assert.match(el("status").textContent, /保存に失敗/);
 });
 test("failed or malformed loads cannot overwrite the existing monthly plan", async () => {
   for (const response of [

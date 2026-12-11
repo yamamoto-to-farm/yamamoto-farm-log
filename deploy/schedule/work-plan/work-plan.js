@@ -6,7 +6,7 @@ import { loadJSON } from "/common/json.js";
 import { openPlanTaskModal } from "/common/work-plan-form.js?v=20261105-task-2";
 import { saveApiRequest } from "/common/save/api.js";
 import { loadPlantingOutlooks, monthlyOutlookTotal } from "/common/planting-outlook.js?v=20261210-3";
-import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261210-3";
+import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261210-4";
 
 
 // 作業種別（monthly-work の分類に合わせる。廃棄系は計画対象外）
@@ -34,6 +34,7 @@ let loadReady = false;
 let loadGeneration = 0;
 let comparisonGeneration = 0;
 let planLoadError = false;
+let contractInputError = "";
 let comparison = { annual: { state: "loading" }, actual: { state: "loading" }, outlook: { state: "loading" } };
 const escape = value => String(value ?? "").replace(/[&<>"']/g,
   char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -111,6 +112,7 @@ function renderComparison() {
   };
   const target = fromSource(comparison.annual, "target");
   const planned = fromSource(comparison.annual, "planned");
+  const contract = { units: loadReady && !contractInputError ? (data.contractUnits ?? null) : null };
   const shipments = Object.values(data.shipments || {});
   let registered = { units: null, empty: planLoadError ? "取得エラー" : "読込中", note: "" };
   if (loadReady) {
@@ -135,6 +137,7 @@ function renderComparison() {
     ? `${label}：比較する数量が揃っていません。`
     : `${label}：${a.units - b.units > 0 ? "+" : ""}${formatUnits(a.units - b.units)}`;
   element("comparison-plan-gap").textContent = difference("作付計画 − 当初目標", planned, target);
+  element("comparison-contract-gap").textContent = difference("登録済み出荷予定 − 出荷契約数", registered, contract);
   element("comparison-shipping-gap").textContent = difference("登録済み出荷予定 − 出荷実績", registered, actual);
   element("comparison-errors").textContent = Object.values(comparison)
     .filter(source => source.state === "error").map(source => source.message).join("\n");
@@ -217,6 +220,27 @@ function validateShipments(shipments) {
   }
 }
 
+function validateContractUnits(value) {
+  if (value !== null && value !== undefined && (!Number.isSafeInteger(value) || value < 0)) {
+    throw new Error("出荷契約数は0以上の整数で入力してください。");
+  }
+}
+
+function updateContractUnits() {
+  const raw = element("contract-units").value.trim();
+  const value = raw === "" ? null : Number(raw);
+  try {
+    if (raw !== "" && !/^[0-9]+$/.test(raw)) throw new Error("出荷契約数は0以上の整数で入力してください。");
+    validateContractUnits(value);
+    data.contractUnits = value;
+    contractInputError = "";
+  } catch (error) {
+    contractInputError = error.message;
+  }
+  element("contract-error").textContent = contractInputError;
+  setDirty();
+}
+
 function status(message, isError = false) {
   element("status").textContent = message;
   element("status").classList.toggle("error", isError);
@@ -246,6 +270,10 @@ async function load() {
   status("読み込み中…");
   loadReady = false;
   planLoadError = false;
+  contractInputError = "";
+  element("contract-units").disabled = true;
+  element("contract-units").value = "";
+  element("contract-error").textContent = "";
   element("save").disabled = true;
   data = { month: ym, days: {}, shipments: {}, memo: "" };
   refreshComparison();
@@ -256,6 +284,7 @@ async function load() {
       const loaded = await response.json();
       if (generation !== loadGeneration) return;
       validateShipments(loaded.shipments ?? {});
+      validateContractUnits(loaded.contractUnits);
       data = { ...loaded, month: ym, days: loaded.days || {}, shipments: loaded.shipments ?? {}, memo: loaded.memo || "" };
     } else if (response.status !== 404) throw new Error(`月間計画を取得できません（${response.status}）。`);
     loadReady = true;
@@ -269,6 +298,8 @@ async function load() {
     return;
   }
   element("save").disabled = false;
+  element("contract-units").disabled = !canEdit;
+  element("contract-units").value = data.contractUnits ?? "";
   dirty = false;
   element("memo").value = data.memo;
   element("month-title").textContent = `${Number(ym.slice(0, 4))}年${Number(ym.slice(5))}月`;
@@ -436,7 +467,13 @@ function applyDay() {
 // ───── 保存（既存の presign 方式で公開バケットへ） ─────
 async function save() {
   if (element("save").disabled || !loadReady) return;
+  if (contractInputError) {
+    status(contractInputError, true);
+    element("contract-units").focus();
+    return;
+  }
   element("save").disabled = true;
+  element("contract-units").disabled = true;
   try {
     status("保存中…");
     const body = JSON.stringify({
@@ -461,6 +498,7 @@ async function save() {
     await showSaveResult(`${error.message}\n入力は残しています。保存状態を確認してから再操作してください。`);
   } finally {
     element("save").disabled = false;
+    element("contract-units").disabled = !canEdit || !loadReady;
   }
 }
 
@@ -599,6 +637,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   });
   element("import-cancel").addEventListener("click", () => element("import-dialog").close());
   element("memo").addEventListener("input", setDirty);
+  element("contract-units").addEventListener("input", updateContractUnits);
   element("calendar").addEventListener("click", (event) => {
     if (!canEdit) return;
     const cell = event.target.closest("td[data-date]");

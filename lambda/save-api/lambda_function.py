@@ -2,6 +2,7 @@ import json
 import logging
 import os
 import re
+from datetime import date, datetime, timedelta, timezone
 
 import boto3
 from botocore.exceptions import ClientError
@@ -25,6 +26,8 @@ GENERAL_TYPES = {
     "bedmaking", "watering", "tillage",
     "weeding", "hand-weeding", "field-maintenance", "intertill",
 }
+OUTLOOK_KEY = "logs/schedule/planting-outlook/all.json"
+OUTLOOK_STATUSES = {"unconfirmed", "good", "delayed", "disease", "finished"}
 
 
 class RequestError(Exception):
@@ -153,6 +156,87 @@ def append_csv(data, role):
     raise RequestError(409, "同時更新が発生しました。再試行してください。")
 
 
+def save_planting_outlook(data):
+    ref, expected, record = data.get("plantingRef"), data.get("revision"), data.get("outlook")
+    if (not isinstance(ref, str) or not ref.strip() or len(ref) > 300
+            or type(expected) is not int or expected < 0 or not isinstance(record, dict)):
+        raise RequestError(400, "作況の保存内容が不正です。")
+    checked = record.get("checkedDate")
+    try:
+        checked_date = date.fromisoformat(checked) if isinstance(checked, str) else None
+    except ValueError as error:
+        raise RequestError(400, "確認日が不正です。") from error
+    if (checked_date is None or checked_date.isoformat() != checked
+            or checked_date > datetime.now(timezone(timedelta(hours=9))).date()):
+        raise RequestError(400, "確認日は今日以前の日付を指定してください。")
+    status, memo, months = record.get("status"), record.get("memo"), record.get("months")
+    # Browser maxlength counts UTF-16 code units.
+    if (not isinstance(status, str) or status not in OUTLOOK_STATUSES
+            or not isinstance(memo, str) or len(memo.encode("utf-16-le", errors="surrogatepass")) > 2000
+            or not isinstance(months, list) or len(months) > 24):
+        raise RequestError(400, "作況・メモ・月別見込みが不正です。")
+    seen = set()
+    for row in months:
+        if not isinstance(row, dict):
+            raise RequestError(400, "月別見込みが不正です。")
+        month, units, week = row.get("month"), row.get("remainingUnits"), row.get("week")
+        if (not isinstance(month, str) or not re.fullmatch(r"[1-9]\d{3}-(0[1-9]|1[0-2])", month)
+                or month in seen or month < checked[:7]
+                or (units is not None and (type(units) is not int or not 0 <= units <= 9007199254740991))
+                or (week is not None and (type(week) is not int or not 1 <= week <= 5))):
+            raise RequestError(400, "月・基数・目安週を確認してください。同じ月は1行だけ登録できます。")
+        if status == "finished" and units != 0:
+            raise RequestError(400, "収穫終了の残り基数は0基にしてください。")
+        seen.add(month)
+    if status not in {"unconfirmed", "finished"} and not months:
+        raise RequestError(400, "月別見込みを1行以上登録してください。")
+    total = record.get("estimatedTotalUnits")
+    if total is not None:
+        if type(total) is not int or not 0 <= total <= 9007199254740991:
+            raise RequestError(400, "全体の見込み基数が不正です。")
+        if sum(row.get("remainingUnits") or 0 for row in months) > total:
+            raise RequestError(400, "月別基数の合計が全体の見込み基数を超えています。")
+    for _ in range(3):
+        try:
+            old = S3.get_object(Bucket=BUCKET, Key=OUTLOOK_KEY)
+            with old["Body"] as stream:
+                document = json.loads(stream.read().decode("utf-8"))
+            condition = {"IfMatch": old["ETag"]}
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") not in {"NoSuchKey", "404"}:
+                raise
+            document = {"schemaVersion": 1, "lots": {}}
+            condition = {"IfNoneMatch": "*"}
+        if (not isinstance(document, dict) or type(document.get("schemaVersion")) is not int or document["schemaVersion"] != 1
+                or not isinstance(document.get("lots"), dict)):
+            raise RequestError(500, "作況ファイルの形式が不正です。上書きせず管理者へ連絡してください。")
+        current = document["lots"].get(ref)
+        if current is not None and (not isinstance(current, dict) or type(current.get("revision")) is not int):
+            raise RequestError(500, "既存の作況データが不正です。")
+        if (current["revision"] if current else 0) != expected:
+            raise RequestError(409, "別の更新があります。入力を控えてから最新の作況を再読込してください。")
+        saved = {
+            "status": status, "checkedDate": checked, "memo": memo,
+            "months": [{"month": row["month"], "week": row.get("week"),
+                        "remainingUnits": row.get("remainingUnits")} for row in months],
+            "revision": expected + 1,
+            "updatedAt": datetime.now(timezone.utc).isoformat(),
+        }
+        if total is not None:
+            saved["estimatedTotalUnits"] = total
+        document["lots"][ref] = saved
+        try:
+            S3.put_object(Bucket=BUCKET, Key=OUTLOOK_KEY, Body=json.dumps(document, ensure_ascii=False).encode("utf-8"),
+                          ContentType="application/json", **condition)
+            return {"ok": True, "outlook": saved}
+        except ClientError as error:
+            if error.response.get("Error", {}).get("Code") not in {
+                "PreconditionFailed", "ConditionalRequestConflict", "409", "412"
+            }:
+                raise
+    raise RequestError(409, "同時更新が発生しました。入力を残したまま再試行できます。")
+
+
 def lambda_handler(event, context):
     try:
         role = role_for_request(event)
@@ -161,6 +245,8 @@ def lambda_handler(event, context):
         if route == "POST /save-json":
             key, content = data.get("path"), data.get("content")
             require_path(key, role)
+            if key == OUTLOOK_KEY:
+                return response(200, save_planting_outlook(data))
             if not isinstance(content, str):
                 raise RequestError(400, "保存内容が不正です。")
             try:
@@ -172,6 +258,8 @@ def lambda_handler(event, context):
         if route == "POST /presign":
             key, content_type = data.get("key"), data.get("contentType")
             require_path(key, role)
+            if key == OUTLOOK_KEY:
+                raise RequestError(403, "作況は専用の保存操作を利用してください。")
             if content_type not in {"application/json", "application/octet-stream", "text/plain"}:
                 raise RequestError(400, "保存形式が不正です。")
             url = S3.generate_presigned_url(
@@ -188,6 +276,6 @@ def lambda_handler(event, context):
     except ClientError:
         LOGGER.exception("Save API AWS operation failed")
         return response(502, {"error": "保存処理に失敗しました。再試行してください。"})
-    except (UnicodeError, KeyError):
+    except (UnicodeError, KeyError, json.JSONDecodeError):
         LOGGER.exception("Save API data is invalid")
         return response(500, {"error": "保存データを読み込めません。"})

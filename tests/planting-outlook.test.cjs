@@ -205,6 +205,8 @@ test("monthly list opens separate detail and outlook dialogs and preserves refre
   nodes["planting-plan-print-btn"].onclick();
   assert.equal(printArgs[2].pageSize, "A4 landscape");
   assert.match(printArgs[2].extraCss, /planting-plan-link.*display: inline !important/);
+  assert.match(printArgs[2].extraCss, /tfoot\s*\{\s*display:\s*table-row-group/);
+  assert.match(printArgs[2].extraCss, /#print-root > h1\s*\{\s*display:\s*none/);
   assert.doesNotMatch(content.innerHTML, /class="planting-plan-table"/);
   content.scrollTop = 90;
   await buttons[0].onclick();

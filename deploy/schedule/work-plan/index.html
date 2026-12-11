@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>月間作業計画 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
-  <link rel="stylesheet" href="./work-plan.css?v=20261209-outlook-1">
+  <link rel="stylesheet" href="./work-plan.css?v=20261211-contract-1">
   <link rel="stylesheet" href="/common/css/work-plan-form.css?v=20261105-task-2">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -33,8 +33,17 @@
       </div>
       <p class="wp-note" id="comparison-period"></p>
       <dl class="wp-comparison">
-        <div><dt>当初出荷目標〈STEP1〉</dt><dd id="comparison-target">読込中</dd><dd class="wp-note" id="comparison-target-note"></dd></div>
-        <div><dt>作付計画〈STEP2〉</dt><dd id="comparison-planned">読込中</dd><dd class="wp-note" id="comparison-planned-note"></dd></div>
+        <div>
+          <dt>定植前の目標</dt>
+          <dd class="wp-comparison-detail"><span>当初出荷目標〈STEP1〉</span><strong id="comparison-target">読込中</strong><small id="comparison-target-note"></small></dd>
+          <dd class="wp-comparison-detail"><span>作付計画〈STEP2〉</span><strong id="comparison-planned">読込中</strong><small id="comparison-planned-note"></small></dd>
+        </div>
+        <div>
+          <dt><label for="contract-units">出荷契約数</label></dt>
+          <dd><input id="contract-units" type="text" inputmode="numeric" pattern="[0-9]*" autocomplete="off" placeholder="未設定" disabled> 基</dd>
+          <dd class="wp-note">JAの取りまとめ時に申し込んだ月の基数。空欄は未設定です。</dd>
+          <dd class="wp-note" id="contract-error" role="alert"></dd>
+        </div>
         <div><dt>登録済み出荷予定</dt><dd id="comparison-registered">読込中</dd><dd class="wp-note" id="comparison-registered-note"></dd></div>
         <div><dt>出荷実績〈記録分〉</dt><dd id="comparison-actual">読込中</dd><dd class="wp-note" id="comparison-actual-note"></dd></div>
         <div><dt>今後の残り出荷見込み</dt><dd id="comparison-remaining">読込中</dd><dd class="wp-note" id="comparison-remaining-note"></dd></div>
@@ -43,12 +52,13 @@
       </dl>
       <div class="wp-comparison-gaps">
         <p id="comparison-plan-gap"></p>
+        <p id="comparison-contract-gap"></p>
         <p id="comparison-shipping-gap"></p>
       </div>
       <p class="wp-comparison-error" id="comparison-errors" role="status" aria-live="polite"></p>
       <details class="wp-note wp-comparison-help">
         <summary>集計の見方・注意点</summary>
-        <p>登録済み出荷予定は、このカレンダーに入力した契約出荷予定です。JAへの申込み完了を自動確認するものではありません。出荷実績は出荷記録の基数を出荷日で集計し、売上通知書の有無には左右されません。</p>
+        <p>出荷契約数はJAの取りまとめ時に申し込んだ数を手入力します。登録済み出荷予定はカレンダーの日別入力の合計で、契約数とは別に入力します。追加がなく日別登録が完了していれば両者は一致します。JAへの申込み完了を自動確認するものではありません。出荷実績は出荷記録の基数を出荷日で集計し、売上通知書の有無には左右されません。</p>
         <p>未設定・未登録・記録なしは0基と区別します。「作付計画 − 当初目標」「登録済み出荷予定 − 出荷実績」は月の総基数の差です。着地見込みは出荷実績と現場で確認した残り基数の合計で、対象作付けの未確認や見込み超過がある間は未確定です。</p>
         <p>作況は当初計画とは別に保存します。月を移した見込みも一覧に表示します。確認日より後の同じ作付けの出荷基数を残りから差し引きます。確認日当日の出荷は確認時に反映してください。作況は最新値のみ保持し、過去時点の見込み履歴ではありません。</p>
       </details>
@@ -103,7 +113,7 @@
     </div>
   </dialog>
 
-  <script type="module" src="./work-plan.js?v=20261210-outlook-3"></script>
+  <script type="module" src="./work-plan.js?v=20261211-contract-1"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>

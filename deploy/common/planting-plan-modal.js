@@ -33,9 +33,11 @@ export async function showMonthlyPlantingModal({ month, plantingRows, seedRows, 
   find("planting-plan-print-btn").onclick = () => printInline("#planting-plan-print", `${month} 収穫予定の定植記録`, {
     pageSize: "A4 landscape",
     extraCss: `
+      #print-root > h1 { display: none; }
       #planting-plan-print, #planting-plan-content { overflow: visible !important; max-height: none !important; break-inside: auto !important; }
       #planting-plan-print .planting-monthly-table { width: 100%; table-layout: fixed; font-size: 9px; }
       #planting-plan-print .planting-monthly-table th, #planting-plan-print .planting-monthly-table td { padding: 3px; overflow-wrap: anywhere; }
+      #planting-plan-print .planting-monthly-table tfoot { display: table-row-group; }
       #planting-plan-print .planting-plan-link { display: inline !important; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
     `,
   });

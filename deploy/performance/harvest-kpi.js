@@ -6,7 +6,7 @@
 import { loadCSV, normalizeKeys } from "/common/csv.js";
 import { loadJSON } from "/common/json.js";
 import { safeFileName } from "/common/utils.js?v=20260930-1";
-import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261210-3";
+import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261210-4";
 import { escapeOutlookHtml } from "/common/planting-outlook.js?v=20261210-3";
 import { showInfoModal } from "/common/showInfoModal.js?v=1";
 import { renderYearBlock, renderKpiTable } from "./kpi-render.js?v=20261125-1";
