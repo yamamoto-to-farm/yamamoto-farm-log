@@ -4,7 +4,8 @@ import { todayLocalYmd } from "/common/date-utils.js?v=1";
 import { loadCSV } from "/common/csv.js";
 import { loadNotesForPlantingRef } from "./notes.js";
 import { renderCultivationOverviewCard } from "./card-cultivation-overview.js?v=20260921-1";
-import { seedRecordLinks, hasShippingWeight, shippingWeightText } from "/common/summary-display.js?v=20261217-1";
+import { seedRecordLinks } from "/common/summary-display.js?v=20261217-1";
+import { loadWeighingSummaries, weighingForRef, formatWeighingBins } from "/common/weighing-summary.js?v=20261217-1";
 
 import {
   calcAreaM2,
@@ -39,6 +40,12 @@ export async function renderSummaryCards(rawFieldName) {
     .catch(() => ({ monthly: {} }));
 
   const tillageDates = await loadTillageDates(fieldName);
+  let weighingSummaries = null;
+  try {
+    weighingSummaries = await loadWeighingSummaries();
+  } catch (error) {
+    console.error("計量状況を取得できません:", error);
+  }
 
   const allItems = (
     await Promise.all(
@@ -89,7 +96,7 @@ export async function renderSummaryCards(rawFieldName) {
 
   for (const year of Object.keys(grouped).sort()) {
     const cardsHtml = await Promise.all(
-      grouped[year].map(summary => renderSummaryCard(summary, harvestBase, fieldName, rawFieldName))
+      grouped[year].map(summary => renderSummaryCard(summary, harvestBase, fieldName, rawFieldName, weighingSummaries))
     );
 
     html += `
@@ -172,7 +179,7 @@ function getRateClass(rate) {
 /* ===============================
    summary.json → カードHTML
 =============================== */
-async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName) {
+async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName, weighingSummaries) {
 
   const seedRef = s.planting.seedRef;
   const seedlingSummary = getSeedlingSummary(seedRef, s.planting.plantDate);
@@ -200,11 +207,13 @@ async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName) {
     timeZone: "Asia/Tokyo"
   });
 
-  const totalAmount = s.harvest.totalAmount;
-  const totalWeight = s.shipping.totalWeight;
-  const hasWeight = hasShippingWeight(s.shipping);
+  const weighing = weighingForRef(weighingSummaries, s.plantingRef);
+  const totalAmount = weighing.error ? s.harvest.totalAmount : weighing.harvested;
+  const totalWeight = weighing.weight;
+  const hasWeight = !weighing.error && weighing.weightCount > 0;
+  const summaryOutdated = !weighing.error && Math.abs(Number(s.harvest.totalAmount) - totalAmount) > 0.000001;
 
-  const yieldPerTan = hasHarvest && hasWeight
+  const yieldPerTan = hasWeight
     ? calcYieldPerTan(totalWeight, areaTan)
     : "—";
 
@@ -212,8 +221,8 @@ async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName) {
     ? calcUnitsPerTan(totalAmount, areaTan)
     : "—";
 
-  const avgPerUnit = hasHarvest && hasWeight
-    ? calcAvgWeight(totalWeight, totalAmount)
+  const avgPerUnit = hasWeight
+    ? calcAvgWeight(totalWeight, weighing.weighed)
     : "—";
 
   const ym = s.planting.harvestPlanYM;
@@ -225,8 +234,8 @@ async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName) {
       : null;
 
   const achieveRate =
-    hasHarvest && hasWeight && targetPerTan && yieldPerTan !== "—"
-      ? ((yieldPerTan / targetPerTan) * 100).toFixed(1)
+    hasWeight && areaTan > 0 && Number.isFinite(Number(targetPerTan)) && Number(targetPerTan) > 0
+      ? ((totalWeight / areaTan / Number(targetPerTan)) * 100).toFixed(1)
       : "—";
 
   const rateClass = getRateClass(achieveRate);
@@ -350,8 +359,14 @@ async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName) {
           <div class="info-block year-summary-block">
         <div class="info-line">収穫期間：${harvestPeriod}</div>
         <div class="info-line">収穫回数：${s.harvest.count} 回</div>
-        <div class="info-line">収穫合計：${totalAmount} 基</div>
-        <div class="info-line">出荷重量：${shippingWeightText(s.shipping)}</div>
+        <div class="info-line">収穫合計${weighing.error ? "（サマリー）" : ""}：${weighing.error ? totalAmount : formatWeighingBins(totalAmount)} 基</div>
+        <div class="info-line">計量済み：${weighing.error ? "確認できません" : `${formatWeighingBins(weighing.weighed)} 基`}</div>
+        <div class="info-line">未計量：${weighing.error ? "確認できません" : weighing.unweighed === null ? "要確認（計量済み基数が収穫基数を超過）" : `${formatWeighingBins(weighing.unweighed)} 基`}</div>
+        <div class="info-line">出荷重量：${weighing.error ? "確認できません" : hasWeight ? `${totalWeight.toFixed(1)} kg` : "記録なし"}</div>
+        ${!weighing.error ? '<div class="info-line">未計量は同じ定植IDの収穫基数と計量済み基数の差です。</div>' : ""}
+        ${weighing.error ? `<div class="info-line">${weighing.error}</div>` : ""}
+        ${weighing.unassigned ? '<div class="info-line">定植IDのない収穫・出荷記録は集計対象外です。</div>' : ""}
+        ${summaryOutdated ? '<div class="info-line">サマリーと最新の収穫記録が異なります。収穫期間・回数はサマリー更新後に反映されます。</div>' : ""}
         <div class="info-line">定植 → 初回収穫：${daysToHarvest} 日</div>
         <div class="info-line link">
           ↳ <a href="${weatherPageHref}">気象データを見る</a>
@@ -380,11 +395,11 @@ async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName) {
           <h2 class="section-title year-summary-title">分析指標</h2>
           <div class="info-block year-summary-block">
         <div class="info-line">
-          反当たり収量：${yieldPerTan} kg/反　
+          反当たり収量（計量済み分）：${yieldPerTan} kg/反　
           ${unitsPerTan} 基/反
         </div>
-        <div class="info-line">1基あたり参考重量（登録重量 ÷ 収穫基数）：${avgPerUnit} kg/基</div>
-        ${hasWeight ? '<div class="info-line">重量・反収・達成率は登録済み出荷分の途中集計です。未計量分を含まない場合があります。</div>' : ""}
+        <div class="info-line">1基あたり平均重量（計量済み分）：${avgPerUnit} kg/基</div>
+        ${hasWeight ? '<div class="info-line">反収・達成率は現在の計量済み分に基づく値です。</div>' : ""}
           </div>
         </section>
 
@@ -393,7 +408,7 @@ async function renderSummaryCard(s, harvestBase, fieldName, rawFieldName) {
           <div class="info-block year-summary-block">
         <div class="info-line">目標反収：${targetPerTan ? targetPerTan + " kg/反" : "—"}</div>
         <div class="info-line">
-          達成率：
+          達成率（計量済み分）：
           <span class="${rateClass}">
             ${achieveRate !== "—" ? achieveRate + "%" : "—"}
           </span>

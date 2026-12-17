@@ -93,15 +93,16 @@ test("seed reference opens matching rows regardless of the current season and re
   assert.equal(location.search, "?mode=seed");
 });
 
-test("analysis card does not invent weight-derived metrics for unmeasured or ambiguous records", async () => {
+test("analysis cards use weighed bins and expose partial, invalid and unavailable records", async () => {
   const context = vm.createContext({
     splitSeedRefs: value => String(value || "").split(/[\/／,]/).filter(Boolean),
     calcAreaM2: () => 1000, calcAreaTan: () => 1,
-    calcYieldPerTan: weight => weight, calcUnitsPerTan: units => units,
-    calcAvgWeight: (weight, units) => weight / units, calcDaysToHarvest: () => 60,
+    calcYieldPerTan: weight => weight.toFixed(1), calcUnitsPerTan: units => units,
+    calcAvgWeight: (weight, units) => (weight / units).toFixed(2), calcDaysToHarvest: () => 60,
     getSeedlingSummary: () => ({}), loadNotesForPlantingRef: async () => [],
   });
   vm.runInContext(moduleSource("common\\summary-display.js"), context);
+  vm.runInContext(moduleSource("common\\weighing-summary.js"), context);
   vm.runInContext(moduleSource("analysis\\card-summary.js"), context);
   const summary = {
     plantingRef: "p", lastUpdated: "2026-12-01",
@@ -110,17 +111,102 @@ test("analysis card does not invent weight-derived metrics for unmeasured or amb
     shipping: { count: 0, totalWeight: 0 },
   };
   const base = { monthly: { "12": { yieldPerTan: 100 } } };
-  let html = await context.renderSummaryCard(summary, base);
+  const harvested = [{ plantingRef: "p", amount: "14" }];
+  const build = weights => context.buildWeighingSummaries(harvested, weights);
+  let html = await context.renderSummaryCard(summary, base, build([]));
   assert.match(html, /出荷重量：記録なし/);
-  assert.match(html, /反当たり収量：—/);
+  assert.match(html, /未計量：14 基/);
+  assert.match(html, /反当たり収量（計量済み分）：—/);
   assert.match(html, /seedRef=A/);
-  summary.shipping = { count: 1, totalWeight: 0 };
-  html = await context.renderSummaryCard(summary, base);
-  assert.match(html, /未入力分を含む可能性/);
-  assert.match(html, /反当たり収量：—/);
-  summary.shipping = { count: 1, totalWeight: 70 };
-  html = await context.renderSummaryCard(summary, base);
+
+  const partial = [{ plantingRef: "p", bins: "8", totalWeight: "70" }];
+  html = await context.renderSummaryCard(summary, base, build(partial));
+  assert.match(html, /計量済み：8 基/);
+  assert.match(html, /未計量：6 基/);
   assert.match(html, /70.0 kg/);
-  assert.match(html, /途中集計/);
+  assert.match(html, /平均重量（計量済み分）：8.75 kg\/基/);
   assert.match(html, /70.0%/);
+
+  html = await context.renderSummaryCard(summary, { monthly: { "12": { yieldPerTan: 70 } } }, build([{ plantingRef: "p", bins: 8, totalWeight: 70.04 }]));
+  assert.match(html, /100.1%/);
+
+  html = await context.renderSummaryCard(summary, base, build([{ plantingRef: "p", bins: 14, totalWeight: 0 }]));
+  assert.match(html, /未計量：0 基/);
+  assert.match(html, /出荷重量：0.0 kg/);
+  assert.match(html, /平均重量（計量済み分）：0.00/);
+
+  html = await context.renderSummaryCard(summary, base, build([{ plantingRef: "p", bins: 15, totalWeight: 100 }]));
+  assert.match(html, /要確認（計量済み基数が収穫基数を超過）/);
+  html = await context.renderSummaryCard(summary, base, build([{ plantingRef: "p", bins: 8, totalWeight: "" }]));
+  assert.match(html, /記録の基数・重量に不備/);
+  assert.match(html, /反当たり収量（計量済み分）：—/);
+  html = await context.renderSummaryCard(summary, base, null);
+  assert.match(html, /計量状況を取得できませんでした。再読み込み/);
+  assert.match(html, /収穫合計（サマリー）：14 基/);
+});
+
+test("weighing aggregation groups normalized lot IDs and rejects incomplete rows", () => {
+  const context = vm.createContext({});
+  vm.runInContext(moduleSource("common\\weighing-summary.js"), context);
+  const data = context.buildWeighingSummaries(
+    [{ plantingRef: " lot ", amount: 10 }, { plantingRef: "lot", amount: "4" }, { plantingRef: "", amount: 2 }],
+    [{ plantingRef: "lot", bins: 3.5, totalWeight: 350 }, { plantingRef: "lot", bins: "4.5", totalWeight: 450 }]
+  );
+  const lot = context.weighingForRef(data, "lot");
+  assert.equal(lot.harvested, 14);
+  assert.equal(lot.weighed, 8);
+  assert.equal(lot.weight, 800);
+  assert.equal(lot.unweighed, 6);
+  assert.equal(lot.unassigned, true);
+  assert.equal(context.formatWeighingBins(0.1 + 0.2), "0.3");
+  for (const bad of [{ bins: "", totalWeight: 1 }, { bins: 1, totalWeight: "" }, { bins: 1, totalWeight: -1 }]) {
+    const invalid = context.buildWeighingSummaries([{ plantingRef: "x", amount: 1 }], [{ plantingRef: "x", ...bad }]);
+    assert.match(context.weighingForRef(invalid, "x").error, /不備/);
+  }
+  assert.throws(() => context.buildWeighingSummaries([{ amount: 1 }], []), /収穫記録の列が不足/);
+  assert.throws(() => context.buildWeighingSummaries([], [{ plantingRef: "x", bins: 1 }]), /出荷記録の列が不足/);
+});
+
+test("weighing loader propagates source failures instead of reporting unweighed zero", async () => {
+  const context = vm.createContext({
+    loadCSV: async path => {
+      if (path.includes("weight")) throw new Error("offline");
+      return [{ plantingRef: "p", amount: 1 }];
+    },
+  });
+  vm.runInContext(moduleSource("common\\weighing-summary.js"), context);
+  await assert.rejects(context.loadWeighingSummaries(), /offline/);
+});
+
+test("field card displays live measured bins even when stored summary is outdated", async () => {
+  const context = vm.createContext({
+    window: { currentRole: "staff" },
+    location: { pathname: "/fields/index.html", search: "" },
+    URLSearchParams,
+    splitSeedRefs: value => String(value || "").split(/[\/／,]/).filter(Boolean),
+    todayLocalYmd: () => "2026-12-17",
+    calcAreaM2: () => 1000, calcAreaTan: () => 1,
+    calcYieldPerTan: weight => weight.toFixed(1), calcUnitsPerTan: units => units,
+    calcAvgWeight: (weight, units) => (weight / units).toFixed(2), calcDaysToHarvest: () => 60,
+    getSeedlingSummary: () => ({}), loadNotesForPlantingRef: async () => [],
+    renderCultivationOverviewCard: async () => "",
+  });
+  vm.runInContext(moduleSource("common\\summary-display.js"), context);
+  vm.runInContext(moduleSource("common\\weighing-summary.js"), context);
+  vm.runInContext(moduleSource("fields\\card-summary.js"), context);
+  const summary = {
+    plantingRef: "p", lastUpdated: "2026-12-01",
+    planting: { seedRef: "A", plantDate: "2026-08-01", quantity: 14, spacing: {}, harvestPlanYM: "2026-12" },
+    harvest: { count: 1, totalAmount: 12, firstDate: "2026-12-01", lastDate: "2026-12-01" },
+    shipping: { count: 0, totalWeight: 0 },
+  };
+  const data = context.buildWeighingSummaries(
+    [{ plantingRef: "p", amount: 14 }],
+    [{ plantingRef: "p", bins: 8, totalWeight: 70 }]
+  );
+  const html = await context.renderSummaryCard(summary, { monthly: { "12": { yieldPerTan: 100 } } }, "field", "field", data);
+  assert.match(html, /収穫合計：14 基/);
+  assert.match(html, /未計量：6 基/);
+  assert.match(html, /平均重量（計量済み分）：8.75 kg\/基/);
+  assert.match(html, /サマリーと最新の収穫記録が異なります/);
 });
