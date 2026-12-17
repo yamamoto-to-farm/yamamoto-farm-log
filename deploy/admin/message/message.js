@@ -5,7 +5,7 @@ import { hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { formatLocalYmd, parseDateInputLocal } from "/common/date-utils.js?v=1";
 import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261201-task-memo-1";
 import { loadPlanWorkers } from "/common/work-plan-form.js?v=20261104-modal-1";
-import { communicationIssues, messageGroups, buildGroupMessage, checkMessageGroup, groupCommunicationState, recordGroupCopy } from "./message-plan.js?v=20261217-through-memo-1";
+import { communicationIssues, messageGroups, buildGroupMessage, checkMessageGroup, groupCommunicationState, recordGroupCopy, formatPlanBlockTime } from "./message-plan.js?v=20261217-through-display-1";
 import { initLineMessaging, decorateLineCards, refreshLineState, renderTemplateRecipients, loadTemplateHistory } from "./line.js?v=20261217-confirm-notify-2";
 import { saveApiRequest } from "/common/save/api.js";
 
@@ -164,7 +164,7 @@ function renderCards() {
     const text = currentMessageText(group);
     const communication = groupCommunicationState(group, record.data.communications);
     const planSummaries = entries.map(({ plan, displayPlan }) => displayPlan.blocks.map(block =>
-      `${block.start && block.end ? `${block.start}〜${block.end} ` : ""}${block.task}`).join(" ／ ") || (plan.off ? "お休み" : "作業予定"));
+      [formatPlanBlockTime(block), block.task].filter(Boolean).join(" ")).join(" ／ ") || (plan.off ? "お休み" : "作業予定"));
     return `<article class="msg-card" data-group="${escapeHtml(id)}" data-communication="${communication?.status || ""}" data-changed="${communication?.changed ? "yes" : ""}" data-plan-issues="${issues.length ? "yes" : ""}">
       <button type="button" class="secondary-btn msg-select" data-select="${escapeHtml(id)}" aria-label="${escapeHtml(group.recipients.join("・"))} の連絡文を追加先に選択" aria-pressed="false" hidden>追加先に選択</button>
       <div class="msg-card-heading"><h3>${escapeHtml(group.recipients.join("・"))} へ</h3>

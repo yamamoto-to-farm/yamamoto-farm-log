@@ -24,16 +24,21 @@ function messageDateLabel(date) {
   return `${parsed.getMonth() + 1}月${parsed.getDate()}日（${"日月火水木金土"[parsed.getDay()]}）`;
 }
 
+export function formatPlanBlockTime(block, trimZero = false) {
+  const ranges = block.displayRanges || (block.start && block.end ? [block] : []);
+  return ranges.map(({ start, end }) => `${trimZero ? start.replace(/^0/, "") : start}〜${trimZero ? end.replace(/^0/, "") : end}`).join("／");
+}
+
 export function buildPlanMessage(plan, date, envelope = true) {
   const label = messageDateLabel(date);
   const lines = envelope ? ["お疲れさまです。"] : [];
   if (plan.off) {
     lines.push(envelope ? `${label}の作業ですが、${plan.off_reason || "作業の都合により"}、お休みとさせて下さい。`
-      : `■ 中止：${plan.blocks.map(block => `${block.start && block.end ? `${block.start}〜${block.end} ` : ""}${block.task}`).join("・") || "作業"}\n${plan.off_reason || "作業の都合により"}、この作業は中止です。`, "");
+      : `■ 中止：${plan.blocks.map(block => [formatPlanBlockTime(block), block.task].filter(Boolean).join(" ")).join("・") || "作業"}\n${plan.off_reason || "作業の都合により"}、この作業は中止です。`, "");
   } else {
     if (envelope) lines.push(`${label}の作業予定です。`, "");
     for (const block of plan.blocks) {
-      lines.push(`■ ${block.start && block.end ? `${block.start.replace(/^0/, "")}〜${block.end.replace(/^0/, "")}` : "時間未指定"}`);
+      lines.push(`■ ${formatPlanBlockTime(block, true) || "時間未指定"}`);
       if (block.shed) lines.push("・作業場集合");
       const fields = block.fields || (block.field ? [block.field] : []);
       if (fields.length) lines.push(`・畑「${fields.join("・")}」`);
@@ -74,14 +79,16 @@ export function messageGroups(plans, familyNames = new Set()) {
       const plan = plans[id];
       const blocks = plan.blocks.flatMap(block => {
         const ranges = block.participation?.[name];
-        return ranges ? ranges.map((range, index) => ({
-          ...block, ...range, ...(index ? { memo: "" } : {}),
-        })) : [block];
+        if (!ranges) return [block];
+        if (!ranges.length) return [];
+        return [{
+          ...block, start: ranges[0].start, end: ranges.at(-1).end, displayRanges: ranges,
+        }];
       });
       return { id, plan, displayPlan: { ...plan, blocks } };
     });
     const key = JSON.stringify([ids, attendance, personal.map(entry => entry.displayPlan.blocks.map(block =>
-      [block.task, block.start, block.end]))]);
+      [block.task, block.start, block.end, block.displayRanges]))]);
     if (!groups.has(key)) groups.set(key, { ids, recipients: [], attendance, personal, issues });
     groups.get(key).recipients.push(name);
   }

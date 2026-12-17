@@ -31,8 +31,21 @@ test("task memos survive plan creation and editing separately from the overall m
     workerMaster=[{display:"家族A",role:"family"}];cleanSnapshot=snapshot();editPlan("test");`, context);
   assert.match(nodes["plan-blocks"].innerHTML, /石に注意\nゆっくり/);
   assert.match(nodes["plan-blocks"].innerHTML, /小さい玉は残す/);
+  assert.match(nodes["plan-blocks"].innerHTML, /この作業全体のメモ/);
+  assert.match(nodes["plan-blocks"].innerHTML, /通しの場合、メモは午前・午後を含むこの作業全体/);
   assert.equal(nodes["plan-memo"].value, "全体の連絡");
   assert.equal(context.createUnifiedPlan(["家族A"], [], [block], "").blocks[0].memo, undefined);
+});
+test("saved through work shows overall memo and actual participation ranges", () => {
+  const { context, nodes } = screen();
+  context.testPlan = { names: ["パートA"], recipients: ["パートA"], off: false, blocks: [{
+    ...block, task: "収穫", start: "08:30", end: "15:00", fields: ["圃場"], memo: "16基",
+    participation: { "パートA": [{ start: "08:30", end: "12:00" }, { start: "13:00", end: "15:00" }] },
+  }] };
+  vm.runInContext("record={data:{plans:{test:testPlan},communications:[]}}; renderSaved();", context);
+  assert.match(nodes["saved-plans"].innerHTML, /作業全体：08:30〜15:00/);
+  assert.match(nodes["saved-plans"].innerHTML, /作業全体のメモ：16基/);
+  assert.match(nodes["saved-plans"].innerHTML, /パートA 参加：08:30〜12:00／13:00〜15:00/);
 });
 test("unified plans cover family-only, part-only, mixed groups and multiple optional-time tasks", () => {
   const { createUnifiedPlan: create } = load("schedule/daily-plan/daily-plan.js");

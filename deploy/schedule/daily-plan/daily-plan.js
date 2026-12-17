@@ -236,7 +236,8 @@ function renderBlocks() {
     <button type="button" class="secondary-btn" data-task="${index}">作業内容を選択</button>
     <p>${escape(block.task || "未選択")}</p>
     <label>作業内容（自由入力・修正）<input class="form-input" data-block="${index}" data-key="task" value="${escape(block.task)}" maxlength="200"></label>
-    <label>この作業のメモ <textarea class="form-textarea" data-block="${index}" data-key="memo" maxlength="2000">${escape(block.memo || "")}</textarea></label>
+    <label>この作業全体のメモ <textarea class="form-textarea" data-block="${index}" data-key="memo" maxlength="2000">${escape(block.memo || "")}</textarea></label>
+    <p class="plan-note">通しの場合、メモは午前・午後を含むこの作業全体に適用します。作業やメモが異なる場合は別の作業として追加してください。</p>
     <details${selectedParts.length || block.start || block.fields.length || block.shed ? " open" : ""}><summary>時間・圃場${mixed ? "（作業全体と各人の参加時間）" : selectedParts.length ? "（パートの時間は勤務内）" : "（任意）"}</summary>
       ${times}
       <label>${mixed ? "作業全体の開始" : "開始"} <input type="time" class="form-input" data-block="${index}" data-key="start" value="${escape(block.start)}"${bounds}></label>
@@ -376,7 +377,8 @@ function renderSaved() {
     return `<article class="saved-plan"><h3>${escape(participants.join("・"))}</h3>
       ${hasRecipients || plan.last_communication ? `<p class="plan-note">${plan.last_communication ? `${sent ? sentLabel : "連絡用にコピー済み"}${plan.communication_changed ? "・連絡後に変更あり" : ""}` : "連絡前"}</p>` : ""}
       ${plan.off ? `<p>中止${plan.off_reason ? `：${escape(plan.off_reason)}` : ""}</p>` : ""}
-      ${plan.blocks.map(block => `<p>${block.start && block.end ? `${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}</p>${block.memo ? `<p style="white-space:pre-wrap">作業メモ：${escape(block.memo)}</p>` : ""}`).join("")}
+      ${plan.blocks.map(block => `<p>${block.start && block.end ? `作業全体：${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}</p>${block.memo ? `<p style="white-space:pre-wrap">作業全体のメモ：${escape(block.memo)}</p>` : ""}
+        ${Object.entries(block.participation || {}).map(([name, ranges]) => `<p class="plan-note">${escape(name)} 参加：${ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("／")}</p>`).join("")}`).join("")}
       ${plan.memo ? `<p style="white-space:pre-wrap">予定全体のメモ：${escape(plan.memo)}</p>` : ""}
       <div class="plan-actions"><button type="button" class="secondary-btn" data-edit="${escape(id)}">編集</button>
         <button type="button" class="secondary-btn" data-off="${escape(id)}">${plan.off ? "中止を解除" : "中止にする"}</button>

@@ -94,11 +94,25 @@ test("all-day work remains one saved task with separate participation before and
   assert.equal(plan.blocks.length, 1);
   assert.deepEqual(plain(plan.blocks[0].participation.A), [range("08:00", "12:00"), range("13:00", "15:30")]);
   const message = context.buildGroupMessage(context.messageGroups({ p: plan })[0], "2026-11-04");
-  assert.match(message, /8:00〜12:00/);
-  assert.match(message, /13:00〜15:30/);
-  assert.equal((message.match(/作業：収穫/g) || []).length, 2);
+  assert.match(message, /■ 8:00〜12:00／13:00〜15:30\n・畑「圃場」\n・作業：収穫\n・メモ：小さい玉は残す/);
+  assert.equal((message.match(/作業：収穫/g) || []).length, 1);
   assert.equal((message.match(/・メモ：小さい玉は残す/g) || []).length, 1);
   assert.equal(plan.blocks[0].memo, "小さい玉は残す");
+});
+test("people with the same outer times but different breaks get separate messages", () => {
+  const duty = { A: [range("08:00", "16:00")], B: [range("08:00", "16:00")] };
+  const work = { ...block, ...range("08:00", "16:00"), memo: "16基", participation: {
+    A: [range("08:00", "12:00"), range("13:00", "16:00")],
+    B: [range("08:00", "11:30"), range("12:30", "16:00")],
+  } };
+  const plan = context.createUnifiedPlan([], ["A", "B"], [work], "", "A", false, "", "direct", duty);
+  const groups = context.messageGroups({ p: plan });
+  assert.equal(groups.length, 2);
+  const a = groups.find(group => group.recipients.includes("A"));
+  const b = groups.find(group => group.recipients.includes("B"));
+  assert.match(context.buildGroupMessage(a, "2026-11-04"), /■ 8:00〜12:00／13:00〜16:00/);
+  assert.match(context.buildGroupMessage(b, "2026-11-04"), /■ 8:00〜11:30／12:30〜16:00/);
+  assert.deepEqual(plain(plan.blocks[0].participation), work.participation);
 });
 test("identical notes on separate work blocks remain visible for each task", () => {
   const duty = { A: [range("08:00", "15:30")] };
