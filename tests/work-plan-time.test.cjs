@@ -89,7 +89,7 @@ test("all-day work remains one saved task with separate participation before and
   const free = context.availableWorkTimes(["A"], duty, {}, "", [], 60);
   const through = free.candidates.find(item => item.through);
   assert.deepEqual(plain(through), { ...range("08:00", "15:30"), through: true });
-  const work = { ...block, ...through, participation: context.participationForWork(through, ["A"], free) };
+  const work = { ...block, ...through, memo: "小さい玉は残す", participation: context.participationForWork(through, ["A"], free) };
   const plan = context.createUnifiedPlan([], ["A"], [work], "", "", false, "", "direct", duty);
   assert.equal(plan.blocks.length, 1);
   assert.deepEqual(plain(plan.blocks[0].participation.A), [range("08:00", "12:00"), range("13:00", "15:30")]);
@@ -97,6 +97,16 @@ test("all-day work remains one saved task with separate participation before and
   assert.match(message, /8:00〜12:00/);
   assert.match(message, /13:00〜15:30/);
   assert.equal((message.match(/作業：収穫/g) || []).length, 2);
+  assert.equal((message.match(/・メモ：小さい玉は残す/g) || []).length, 1);
+  assert.equal(plan.blocks[0].memo, "小さい玉は残す");
+});
+test("identical notes on separate work blocks remain visible for each task", () => {
+  const duty = { A: [range("08:00", "15:30")] };
+  const morning = { ...block, ...range("08:00", "12:00"), memo: "手袋着用", participation: { A: [range("08:00", "12:00")] } };
+  const afternoon = { ...block, ...range("13:00", "15:30"), memo: "手袋着用", participation: { A: [range("13:00", "15:30")] } };
+  const plan = context.createUnifiedPlan([], ["A"], [morning, afternoon], "", "", false, "", "direct", duty);
+  const message = context.buildGroupMessage(context.messageGroups({ p: plan })[0], "2026-11-04");
+  assert.equal((message.match(/・メモ：手袋着用/g) || []).length, 2);
 });
 test("through candidates never bridge other work or arbitrary gaps in duty", () => {
   const duty = { A: [range("08:00", "15:30")] };

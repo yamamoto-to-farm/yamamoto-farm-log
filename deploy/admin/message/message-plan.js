@@ -74,7 +74,9 @@ export function messageGroups(plans, familyNames = new Set()) {
       const plan = plans[id];
       const blocks = plan.blocks.flatMap(block => {
         const ranges = block.participation?.[name];
-        return ranges ? ranges.map(range => ({ ...block, ...range })) : [block];
+        return ranges ? ranges.map((range, index) => ({
+          ...block, ...range, ...(index ? { memo: "" } : {}),
+        })) : [block];
       });
       return { id, plan, displayPlan: { ...plan, blocks } };
     });
