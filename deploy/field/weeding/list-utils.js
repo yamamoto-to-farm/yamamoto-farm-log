@@ -1,5 +1,6 @@
 import { loadJSON } from "/common/json.js?v=1";
 import { safeFieldName } from "/common/utils.js?v=1";
+import { loadFieldLogFiles } from "/common/field-log-loader.js?v=20261217-1";
 
 const DEBUG = false;
 function debugLog(...args) {
@@ -15,19 +16,9 @@ export async function loadAllWeedingLogs() {
 
   const merged = new Map();
 
-  const results = await Promise.allSettled(fields.map(async f => {
-    const path = `/logs/weeding/${f.safe}.json`;
-    try {
-      const data = await loadJSON(path);
-      return { field: f, data };
-    } catch {
-      return null;
-    }
-  }));
+  const results = await loadFieldLogFiles("weeding", fields);
 
-  results.forEach(result => {
-    if (result.status !== "fulfilled" || !result.value) return;
-    const { field: f, data } = result.value;
+  results.forEach(({ field: f, data }) => {
     if (!data || !data.years) return;
 
     Object.keys(data.years).forEach(year => {

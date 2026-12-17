@@ -2,6 +2,7 @@
 
 import { loadJSON } from "/common/json.js?v=1";
 import { safeFieldName } from "/common/utils.js?v=1";
+import { loadFieldLogFiles } from "/common/field-log-loader.js?v=20261217-1";
 
 /* ============================================================
    デバッグモード
@@ -72,21 +73,9 @@ export async function loadAllFertilizerLogs() {
 
   const logs = [];
 
-  // 圃場ごとのログ取得は並列化して待ち時間を短縮
-  const results = await Promise.allSettled(
-    fields.map(async f => {
-      const path = `/logs/fertilizer/${f.safe}.json`;
-      const data = await loadJSON(path);
-      return { f, data };
-    })
-  );
+  const results = await loadFieldLogFiles("fertilizer", fields);
 
-  results.forEach(r => {
-    if (r.status !== "fulfilled") {
-      return;
-    }
-
-    const { f, data } = r.value;
+  results.forEach(({ field: f, data }) => {
     const years = data?.years && typeof data.years === "object" ? data.years : {};
 
     debugLog(`Loaded log for ${f.original} (${f.safe})`, data);

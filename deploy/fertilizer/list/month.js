@@ -3,7 +3,7 @@
 import {
   loadAllFertilizerLogs,
   getFertilizerByName
-} from "./list-utils.js?v=1";
+} from "./list-utils.js?v=20261217-1";
 
 /* ============================================================
    URL パラメータ取得
@@ -249,4 +249,7 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-init();
+init().catch(error => {
+  console.error("施肥詳細の読み込みに失敗しました:", error);
+  document.getElementById("fertilizer-detail-container").textContent = `施肥詳細を読み込めませんでした。${error.message}`;
+});

@@ -57,7 +57,13 @@
 /* ================================
    テーブル（list.html 専用）
 ================================ */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .pest-table {
+  min-width: 1050px;
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
@@ -160,6 +166,8 @@ td.total {
 }
 
 @media print {
+  .table-scroll { overflow: visible; }
+  .pest-table { min-width: 0; }
   @page {
     margin: 12mm;
   }

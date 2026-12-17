@@ -91,6 +91,9 @@ test("existing unlinked staff is explicitly selected and saved with a revision",
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
   assert.equal(f.element("detail-shift-form").hidden, true);
+  assert.equal(f.element("detail-shift-inherit").hidden, false);
+  await f.fire("detail-shift-inherit");
+  assert.equal(f.element("detail-shift-choice-area").hidden, false);
   f.element("detail-shift-choice").value = "0";
   await f.fire("detail-shift-choice", "change");
   assert.equal(f.fields.name.value, "Existing");
@@ -108,9 +111,9 @@ test("new staff and conflicting updates preserve input without overwriting", asy
   const f = fixture([{ name: "Other", hourly: 1300, login: "other" }]);
   f.open({ username: "alice", displayName: "Alice" });
   await flush();
-  assert.deepEqual(f.element("detail-shift-choice").children.map(item => item.value), ["", "new"]);
-  f.element("detail-shift-choice").value = "new";
-  await f.fire("detail-shift-choice", "change");
+  assert.deepEqual(f.element("detail-shift-choice").children.map(item => item.value), [""]);
+  assert.equal(f.element("detail-shift-inherit").hidden, true);
+  await f.fire("detail-shift-add");
   f.fields.hourly.value = "1500";
   await f.fire("detail-shift-form", "submit");
   assert.equal(f.state.posts[0].staff[1].name, "Alice");
@@ -121,6 +124,13 @@ test("new staff and conflicting updates preserve input without overwriting", asy
   assert.equal(f.state.config.staff[1].hourly, 1500);
   assert.equal(f.fields.hourly.value, "1600");
   assert.match(f.element("detail-shift-status").textContent, /競合/);
+});
+
+test("employee management markup contains the elements required by the details controller", () => {
+  const html = readFileSync(join(root, "access.html"), "utf8");
+  for (const id of ["detail-shift-add", "detail-shift-inherit", "detail-shift-choice-area", "detail-shift-save"]) {
+    assert.match(html, new RegExp(`id="${id}"`));
+  }
 });
 
 test("duplicate staff links are not editable", async () => {

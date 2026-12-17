@@ -3,7 +3,7 @@
 // ===============================
 
 import { renderPlantingList } from "./plantingList.js?v=20261210-outlook-3";
-import { renderSeedList } from "./seedList.js?v=20261210-outlook-3";
+import { renderSeedList } from "./seedList.js?v=20261217-1";
 import { setFilterData } from "/common/filter.js";
 import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
 
@@ -56,6 +56,8 @@ function applyModeUI() {
 }
 
 function renderCurrentMode() {
+  const refStatus = document.getElementById("seed-ref-status");
+  if (refStatus) refStatus.hidden = true;
   const tableArea = document.getElementById("table-area");
   tableArea.innerHTML = "";
 

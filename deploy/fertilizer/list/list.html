@@ -6,7 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <link rel="stylesheet" href="/common/css/main.css?v=1">
   <link rel="stylesheet" href="/common/filter.css?v=1">
-  <link rel="stylesheet" href="./list.css?v=1">
+  <link rel="stylesheet" href="./list.css?v=20261217-1">
 
   <style>
     /* 印刷時は必ず表示されるようにする（保険） */
@@ -57,7 +57,7 @@
   <script type="module">
     import { verifyLocalAuth } from "/common/ui.js?v=1";
     import { renderHeader } from "/common/header.js";
-    import { initFertilizerList } from "./list.js?v=1";
+    import { initFertilizerList } from "./list.js?v=20261217-1";
 
     window.addEventListener("DOMContentLoaded", async () => {
 
@@ -74,7 +74,12 @@
       if (editLink && window.currentRole === "admin") {
         editLink.style.display = "inline-flex";
       }
-      await initFertilizerList();
+      try {
+        await initFertilizerList();
+      } catch (error) {
+        console.error("施肥記録の読み込みに失敗しました:", error);
+        document.getElementById("fertilizer-container").textContent = `施肥記録を読み込めませんでした。${error.message}`;
+      }
     });
   </script>
 

@@ -384,6 +384,15 @@
   margin: 0 0 8px 0;
 }
 
+#table-area {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media print {
+  #table-area { overflow: visible; }
+}
+
 .planting-area-body {
   overflow-x: auto;
 }

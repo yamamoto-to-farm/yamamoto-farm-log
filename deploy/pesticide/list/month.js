@@ -1,7 +1,7 @@
 import {
   loadAllPesticideLogs,
   getPesticideByName
-} from "./list-utils.js?v=1";
+} from "./list-utils.js?v=20261217-1";
 import { loadJSON } from "/common/json.js?v=1";
 
 function getParams() {
@@ -363,4 +363,7 @@ function escapeHtml(value) {
     .replace(/'/g, "&#39;");
 }
 
-init();
+init().catch(error => {
+  console.error("防除詳細の読み込みに失敗しました:", error);
+  document.getElementById("pesticide-detail-container").textContent = `防除詳細を読み込めませんでした。${error.message}`;
+});

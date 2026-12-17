@@ -57,7 +57,13 @@
 /* ================================
    テーブル（list.html 専用）
 ================================ */
+.table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
 .fert-table {
+  min-width: 1050px;
   width: 100%;
   border-collapse: collapse;
   table-layout: fixed;
@@ -178,6 +184,8 @@ td.total {
    印刷用 CSS（安定版）
 ================================ */
 @media print {
+  .table-scroll { overflow: visible; }
+  .fert-table { min-width: 0; }
 
   @page {
     margin: 12mm;

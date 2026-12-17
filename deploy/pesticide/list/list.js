@@ -2,7 +2,7 @@ import {
   loadPesticideMaster,
   loadAllPesticideLogs,
   collectYears
-} from "./list-utils.js?v=1";
+} from "./list-utils.js?v=20261217-1";
 import { openpesticideModal } from "/common/filter/filter-pesticide.js?v=1";
 import { setFilterData, filterState } from "/common/filter/filter-core.js?v=1";
 import { initActiveFilterUI } from "/common/filter/filter-active.js?v=1";
@@ -169,7 +169,7 @@ function createCategoryTableHTML(year, pesticideList, usage) {
   if (!rows) return null;
 
   return `
-    <table class="pest-table">
+    <div class="table-scroll"><table class="pest-table">
       <thead>
         <tr>
           <th class="sticky-col">農薬名</th>
@@ -178,7 +178,7 @@ function createCategoryTableHTML(year, pesticideList, usage) {
         </tr>
       </thead>
       <tbody>${rows}</tbody>
-    </table>
+    </table></div>
   `;
 }
 

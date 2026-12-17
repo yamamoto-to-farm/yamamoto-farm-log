@@ -16,7 +16,7 @@ import {
 } from "/common/filter.js";
 
 import { showInfoModal } from "/common/showInfoModal.js";
-import { buildSeedRemainingMap, calcSeedDiscardQuantity } from "/common/seed-remaining.js?v=1";
+import { buildSeedRemainingMap, calcSeedDiscardQuantity, splitSeedRefs } from "/common/seed-remaining.js?v=1";
 import { showPlantingDetailModal } from "/common/planting-detail.js?v=20261210-outlook-3";
 
 let seedRows = [];
@@ -75,8 +75,25 @@ export async function renderSeedList() {
     return;
   }
 
+  const refs = splitSeedRefs(new URLSearchParams(location.search).get("seedRef")).map(normalizeRef);
   const state = window.currentFilterState || {};
-  const filtered = applyAllFilters(seedRows, state);
+  const filtered = refs.length
+    ? seedRows.filter(row => refs.includes(normalizeRef(row.seedRef)))
+    : applyAllFilters(seedRows, state);
+  const refStatus = document.getElementById("seed-ref-status");
+  if (refStatus) {
+    refStatus.hidden = !refs.length;
+    if (refs.length) {
+      const missing = refs.filter(ref => !seedRows.some(row => normalizeRef(row.seedRef) === ref));
+      refStatus.textContent = missing.length
+        ? `播種IDが見つかりません：${missing.join("、")}。`
+        : `指定された播種記録：${refs.join("、")}。播種日を押すと詳細を表示します。`;
+      const link = document.createElement("a");
+      link.href = `${location.pathname}?mode=seed`;
+      link.textContent = "播種一覧へ";
+      refStatus.append(" ", link);
+    }
+  }
   renderTable(filtered);
 }
 
@@ -156,17 +173,28 @@ async function initSeedListPage() {
   ============================================================ */
   window.addEventListener("filter:apply", (e) => {
     if (window.currentListMode !== "seed") return;  // ← これが重要
+    clearSeedRefSelection();
     window.currentFilterState = e.detail;
     renderTable(applyAllFilters(seedRows, e.detail));
   });
 
   window.addEventListener("filter:reset", () => {
     if (window.currentListMode !== "seed") return;  // ← これが重要
+    clearSeedRefSelection();
     window.currentFilterState = {};
     renderTable(seedRows);
   });
 
   applyDefaultSeasonFilterIfNeeded(ymMap);
+}
+
+function clearSeedRefSelection() {
+  const params = new URLSearchParams(location.search);
+  if (!params.has("seedRef")) return;
+  params.delete("seedRef");
+  history.replaceState(null, "", `${location.pathname}?${params}`);
+  const status = document.getElementById("seed-ref-status");
+  if (status) status.hidden = true;
 }
 
 async function loadSeedCsvDebug(label, path, dateFields = [], options = {}) {
@@ -242,6 +270,7 @@ function getDateRangeInfo(rows, dateFields = []) {
 }
 
 function applyDefaultSeasonFilterIfNeeded(ymMap) {
+  if (new URLSearchParams(location.search).has("seedRef")) return;
   const current = getFilterState();
   const alreadySelected =
     current.yearMonths.length > 0 ||

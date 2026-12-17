@@ -4,7 +4,7 @@ import {
   loadFertilizerMaster,
   loadAllFertilizerLogs,
   collectYears
-} from "./list-utils.js?v=1";
+} from "./list-utils.js?v=20261217-1";
 import { openFertilizerModal } from "/common/filter/filter-fertilizer.js?v=1";
 import { setFilterData, filterState } from "/common/filter/filter-core.js?v=1";
 import { initActiveFilterUI } from "/common/filter/filter-active.js?v=1";
@@ -174,7 +174,7 @@ function createCategoryTableHTML(year, fertList, usage) {
   if (!rows) return null;
 
   return `
-    <table class="fert-table">
+    <div class="table-scroll"><table class="fert-table">
       <thead>
         <tr>
           <th class="sticky-col">肥料名</th>
@@ -183,7 +183,7 @@ function createCategoryTableHTML(year, fertList, usage) {
         </tr>
       </thead>
       <tbody>${rows}</tbody>
-    </table>
+    </table></div>
   `;
 }
 

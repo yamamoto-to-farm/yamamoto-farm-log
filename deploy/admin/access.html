@@ -156,8 +156,12 @@
         <p class="info-line">シフト設定画面と同じ非公開データを編集します。保存内容は次回の自動生成から反映されます。</p>
         <p id="detail-shift-status" class="detail-status" role="status" aria-live="polite"></p>
         <div id="detail-shift-link" hidden>
-          <label for="detail-shift-choice">紐づけるスタッフ</label>
-          <select id="detail-shift-choice" class="form-input"></select>
+          <button id="detail-shift-add" type="button" class="primary-btn">新しいスタッフ設定を追加</button>
+          <button id="detail-shift-inherit" type="button" class="secondary-btn">既存のスタッフ設定を引き継ぐ</button>
+          <div id="detail-shift-choice-area" hidden>
+            <label for="detail-shift-choice">紐づけるスタッフ</label>
+            <select id="detail-shift-choice" class="form-input"></select>
+          </div>
         </div>
         <form id="detail-shift-form" hidden>
           <div class="detail-grid">
@@ -180,7 +184,7 @@
             <label>終了の上限（例: 日:15:00, 月:15:00）<input class="form-input" data-field="latest"></label>
             <label>入れない日（毎月・カンマ区切り）<input class="form-input" data-field="unavailable"></label>
           </div>
-          <button type="submit" class="primary-btn">シフト設定を保存</button>
+          <button id="detail-shift-save" type="submit" class="primary-btn">シフト設定を保存</button>
         </form>
         <button id="detail-shift-reload" type="button" class="secondary-btn">シフト設定を読み直す</button>
       </section>

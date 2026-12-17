@@ -1,5 +1,6 @@
 import { loadJSON } from "/common/json.js?v=1";
 import { safeFieldName } from "/common/utils.js?v=1";
+import { loadFieldLogFiles } from "/common/field-log-loader.js?v=20261217-1";
 
 const DEBUG = false;
 
@@ -34,20 +35,9 @@ export async function loadAllPesticideLogs() {
 
   const logs = [];
 
-  const results = await Promise.allSettled(
-    fields.map(async f => {
-      const path = `/logs/pesticide/${f.safe}.json`;
-      const data = await loadJSON(path);
-      return { f, data };
-    })
-  );
+  const results = await loadFieldLogFiles("pesticide", fields);
 
-  results.forEach(r => {
-    if (r.status !== "fulfilled") {
-      return;
-    }
-
-    const { f, data } = r.value;
+  results.forEach(({ field: f, data }) => {
     const years = data?.years && typeof data.years === "object" ? data.years : {};
 
     Object.keys(years).forEach(year => {

@@ -2,6 +2,7 @@
 import { safeFieldName, safeFileName } from "/common/utils.js";
 import { loadCSV } from "/common/csv.js";
 import { loadNotesForPlantingRef } from "./notes.js";
+import { seedRecordLinks, hasShippingWeight, shippingWeightText } from "/common/summary-display.js?v=20261217-1";
 
 import {
   calcAreaM2,
@@ -162,8 +163,9 @@ async function renderSummaryCard(s, harvestBase) {
 
   const totalAmount = s.harvest.totalAmount;
   const totalWeight = s.shipping.totalWeight;
+  const hasWeight = hasShippingWeight(s.shipping);
 
-  const yieldPerTan = hasHarvest
+  const yieldPerTan = hasHarvest && hasWeight
     ? calcYieldPerTan(totalWeight, areaTan)
     : "—";
 
@@ -171,7 +173,7 @@ async function renderSummaryCard(s, harvestBase) {
     ? calcUnitsPerTan(totalAmount, areaTan)
     : "—";
 
-  const avgPerUnit = hasHarvest
+  const avgPerUnit = hasHarvest && hasWeight
     ? calcAvgWeight(totalWeight, totalAmount)
     : "—";
 
@@ -184,7 +186,7 @@ async function renderSummaryCard(s, harvestBase) {
       : null;
 
   const achieveRate =
-    hasHarvest && targetPerTan
+    hasHarvest && hasWeight && targetPerTan && yieldPerTan !== "—"
       ? ((yieldPerTan / targetPerTan) * 100).toFixed(1)
       : "—";
 
@@ -239,7 +241,8 @@ async function renderSummaryCard(s, harvestBase) {
       <div class="info-block">
         <div class="info-line">収穫期間：${harvestPeriod}</div>
         <div class="info-line">収穫回数：${s.harvest.count} 回</div>
-        <div class="info-line">収穫合計：${totalAmount} 基（${totalWeight.toFixed(1)} kg）</div>
+        <div class="info-line">収穫合計：${totalAmount} 基</div>
+        <div class="info-line">出荷重量：${shippingWeightText(s.shipping)}</div>
         <div class="info-line">定植 → 初回収穫：${daysToHarvest} 日</div>
       </div>
 
@@ -250,7 +253,7 @@ async function renderSummaryCard(s, harvestBase) {
           育苗期間：${seedlingSummary.days || "—"}日
         </div>
         <div class="info-line link">
-          ↳ <a href="/seedling/detail.html?seedRef=${seedRef || ""}">育苗記録を見る</a>
+          ↳ ${seedRecordLinks(seedRef)}
         </div>
       </div>
 
@@ -260,7 +263,8 @@ async function renderSummaryCard(s, harvestBase) {
           反当たり収量：${yieldPerTan} kg/反　
           ${unitsPerTan} 基/反
         </div>
-        <div class="info-line">1基あたり平均重量：${avgPerUnit} kg/基</div>
+        <div class="info-line">1基あたり参考重量（登録重量 ÷ 収穫基数）：${avgPerUnit} kg/基</div>
+        ${hasWeight ? '<div class="info-line">重量・反収・達成率は登録済み出荷分の途中集計です。未計量分を含まない場合があります。</div>' : ""}
       </div>
 
       <h2 class="section-title">目標比較</h2>
