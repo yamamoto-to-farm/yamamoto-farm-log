@@ -116,7 +116,7 @@
       <div data-help="LINE登録コードの使い方">
         <p>専用コードは<strong>発行から15分間</strong>有効です。期限切れの場合は再発行してください。再発行すると前のコードは使えなくなります。</p>
         <ol>
-          <li>作業者（パート・家族）を選んでコードを発行し、<code>LINK</code> から始まる全文を本人だけに渡します。</li>
+          <li>作業者（パート・家族）または確認通知先の管理者を選んでコードを発行し、<code>LINK</code> から始まる全文を本人だけに渡します。管理者の登録操作は管理者のみ行えます。</li>
           <li>本人が農園のLINE公式アカウントを友だち追加し、15分以内に個人LINEの1対1チャットで全文を送ります。</li>
           <li>管理者は「登録状態を更新」を押し、承認待ちのLINE表示名を本人に確認してから承認します。</li>
         </ol>
@@ -154,6 +154,6 @@
     <button id="line-confirm-send" type="button" class="primary-btn">確認した内容を送信・再試行</button>
     <button id="line-confirm-cancel" type="button" class="secondary-btn">閉じる（未送信の準備は履歴に残ります）</button>
   </dialog>
-  <script type="module" src="./message.js?v=20261217-through-memo-1"></script>
+  <script type="module" src="./message.js?v=20261217-confirm-notify-2"></script>
 </body>
 </html>

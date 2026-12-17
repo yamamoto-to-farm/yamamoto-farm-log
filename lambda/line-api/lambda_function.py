@@ -112,11 +112,11 @@ def line_request(path, data=None, retry_key=None):
         return json.loads(result.read().decode("utf-8"))
 
 
-def workers():
+def workers(include_admin=False):
     data, revision = read_json(os.environ["WORKERS_BUCKET"], "data/workers.json", None)
     if not revision or not isinstance(data, list):
         fail(500, "作業者マスタを取得できません。")
-    selected = [item for item in data if item.get("role") in ("worker", "family")
+    selected = [item for item in data if item.get("role") in ("worker", "family", "admin")
                 and item.get("active") is not False]
     if (any(not isinstance(item.get("name"), str) or not item["name"]
             or not isinstance(item.get("display"), str) or not item["display"]
@@ -124,7 +124,7 @@ def workers():
             or len({item["name"] for item in selected}) != len(selected)
             or len({item["display"] for item in selected}) != len(selected)):
         fail(500, "作業者マスタが曖昧です。氏名と識別名を確認してください。")
-    return selected
+    return selected if include_admin else [item for item in selected if item["role"] != "admin"]
 
 
 class Service:
@@ -158,8 +158,14 @@ class Service:
             if not isinstance(source, dict) or not isinstance(message, dict):
                 fail(400, "イベントの送信元・本文が不正です。")
             if item.get("type") == "postback":
-                if self.acknowledge(source, item.get("postback")):
+                confirmation = self.acknowledge(source, item.get("postback"))
+                if confirmation:
                     self.reply_to_acknowledgement(item.get("replyToken"))
+                    if confirmation["notify"]:
+                        try:
+                            self.notify_confirmation(confirmation["date"], confirmation["job_id"], confirmation["name"])
+                        except (core.RequestError, ClientError, ValueError, KeyError, TypeError):
+                            LOGGER.error("Administrator confirmation notification failed; confirmation remains saved")
                 continue
             if item.get("type") == "unfollow" and source.get("type") == "user":
                 state, revision = self.links()
@@ -200,12 +206,12 @@ class Service:
             put_json(self.bucket, self.state_key, state, revision)
         return {"received": True}
 
-    def acknowledge(self, source, postback) -> bool:
+    def acknowledge(self, source, postback):
         uid = source.get("userId")
         data = postback.get("data") if isinstance(postback, dict) else None
         match = ACK_DATA.fullmatch(data) if isinstance(data, str) else None
         if source.get("type") != "user" or not isinstance(uid, str) or not USER_ID.fullmatch(uid) or not match:
-            return False
+            return None
         date, jid = match.groups()
         core.plan_date(date)
         identifier(jid)
@@ -213,18 +219,117 @@ class Service:
             key, day, revision = self.day(date)
             job = day["jobs"].get(jid)
             if not job or not job.get("ack_enabled"):
-                return False
-            result = next((entry for entry in job["results"].values() if entry["user_id"] == uid), None)
+                return None
+            name, result = next(((name, entry) for name, entry in job["results"].items()
+                                 if entry["user_id"] == uid), (None, None))
             if not result or result.get("confirmed_at") or result["status"] not in ("accepted", "unknown") or result["first_attempt"] is None:
-                return False
+                return None
             result["confirmed_at"] = stamp()
+            notify = job.get("kind", "plan") in ("plan", "template")
+            if notify:
+                result["admin_notification"] = {"targets": {}, "error": "管理者への通知は未処理です。"}
             try:
                 put_json(self.bucket, key, day, revision)
-                return True
+                return {"date": date, "job_id": jid, "name": name, "notify": notify}
             except core.RequestError as error:
                 if error.status != 409:
                     raise
         fail(503, "本人確認の保存が競合しました。")
+
+    def notify_confirmation(self, date, jid, name):
+        date, jid = core.plan_date(date), identifier(jid)
+        if not isinstance(name, str) or not name:
+            fail(400, "確認した宛先が不正です。")
+        for _ in range(3):
+            key, day, revision = self.day(date)
+            job = day["jobs"].get(jid)
+            result = job and job["results"].get(name)
+            notification = result and result.get("admin_notification")
+            if not notification or not result.get("confirmed_at") or job.get("kind", "plan") not in ("plan", "template"):
+                fail(404, "管理者への確認通知が見つかりません。")
+            if notification["targets"]:
+                break
+            state, _ = self.links()
+            admins = [worker for worker in workers(include_admin=True) if worker["role"] == "admin"]
+            for admin in admins:
+                member = state["members"].get(admin["name"], {})
+                if member.get("user_id") and not member.get("blocked") and member["user_id"] != result["user_id"]:
+                    notification["targets"][admin["name"]] = {
+                        "name": admin["display"], "user_id": member["user_id"], "retry_key": str(uuid.uuid4()),
+                        "status": "ready", "first_attempt": None, "error": "",
+                    }
+            notification["error"] = "" if notification["targets"] else "通知先の管理者が未登録または送信停止です。"
+            try:
+                put_json(self.bucket, key, day, revision)
+                break
+            except core.RequestError as error:
+                if error.status != 409:
+                    raise
+        else:
+            fail(409, "管理者への通知準備が競合しました。履歴から再試行してください。")
+        for worker in notification["targets"]:
+            self.send_confirmation_notification(date, jid, name, worker)
+        return self.public_job(self.day(date)[1]["jobs"][jid])
+
+    def send_confirmation_notification(self, date, jid, name, worker):
+        for _ in range(3):
+            key, day, revision = self.day(date)
+            job = day["jobs"][jid]
+            notification = job["results"][name]["admin_notification"]
+            target = notification["targets"][worker]
+            if target["status"] == "accepted":
+                return
+            if target["first_attempt"] is not None and time.time() - target["first_attempt"] >= 23 * 3600:
+                fail(409, "管理者への通知結果を確認してください。安全な再試行期限を過ぎています。")
+            state, _ = self.links()
+            member = state["members"].get(worker, {})
+            active = {item["name"] for item in workers(include_admin=True) if item["role"] == "admin"}
+            if worker not in active or member.get("blocked") or member.get("user_id") != target["user_id"]:
+                fail(409, "管理者のLINE登録状態が変わりました。通知を停止しました。")
+            target.update(status="unknown", first_attempt=target["first_attempt"] or time.time(),
+                          error="通知結果を確認中です。同じ通知として再試行してください。")
+            try:
+                put_json(self.bucket, key, day, revision)
+                break
+            except core.RequestError as error:
+                if error.status != 409:
+                    raise
+        else:
+            fail(409, "管理者への通知が競合しました。履歴から再試行してください。")
+        outcome, message = "unknown", "通知結果が不明です。同じ通知として再試行してください。"
+        try:
+            text = (f"{name}さんが定型文「{job['title']}」を確認しました。"
+                    if job.get("kind", "plan") == "template"
+                    else f"{name}さんが{date}の作業連絡を確認しました。")
+            line_request("message/push", {
+                "to": target["user_id"],
+                "messages": [{"type": "text", "text": text}],
+            }, target["retry_key"])
+            outcome, message = "accepted", ""
+        except HTTPError as error:
+            code = error.code
+            duplicate = code == 409 and error.headers.get("x-line-accepted-request-id")
+            error.close()
+            if duplicate:
+                outcome, message = "accepted", ""
+            elif code < 500:
+                outcome, message = "failed", f"管理者への通知に失敗しました（LINE HTTP {code}）。"
+            LOGGER.warning("Administrator confirmation notification returned HTTP %s", code)
+        except (URLError, TimeoutError, ValueError):
+            LOGGER.warning("Administrator confirmation notification outcome is unknown")
+        for _ in range(3):
+            key, day, revision = self.day(date)
+            saved = day["jobs"][jid]["results"][name]["admin_notification"]["targets"][worker]
+            if saved["status"] == "accepted":
+                return
+            saved.update(status=outcome, error=message)
+            try:
+                put_json(self.bucket, key, day, revision)
+                return
+            except core.RequestError as error:
+                if error.status != 409:
+                    raise
+        fail(409, "通知結果の保存が競合しました。履歴から再試行してください。")
 
     def reply_to_acknowledgement(self, token):
         if not isinstance(token, str) or not token:
@@ -248,18 +353,24 @@ class Service:
                     "omitted": copy.deepcopy(job.get("omitted", [])),
                     "ack_enabled": job.get("ack_enabled", False),
                     "results": {name: {key: value for key, value in result.items()
-                                     if key not in ("user_id", "retry_key")}
+                                     if key not in ("user_id", "retry_key", "admin_notification")} | (
+                                         {"admin_notification": {
+                                             "error": result["admin_notification"]["error"],
+                                             "targets": [{key: value for key, value in target.items()
+                                                          if key in ("name", "status", "error")}
+                                                         for target in result["admin_notification"]["targets"].values()],
+                                         }} if "admin_notification" in result else {})
                                 for name, result in job["results"].items()}
                 }
 
     def state(self, date):
         state, _ = self.links()
         members = []
-        for worker in workers():
+        for worker in workers(include_admin=True):
             saved = state["members"].get(worker["name"], {})
             pending = saved.get("pending")
             members.append({
-                "worker": worker["name"], "name": worker["display"],
+                "worker": worker["name"], "name": worker["display"], "role": worker["role"],
                 "linked": bool(saved.get("user_id")), "blocked": saved.get("blocked", False),
                 "display_name": saved.get("display_name", ""),
                 "pending": ({key: pending[key] for key in ("id", "display_name", "received_at")}
@@ -309,10 +420,12 @@ class Service:
             next_cursor = {"at": at, "id": job_id}
         return {"jobs": jobs, "next_cursor": next_cursor}
 
-    def registration(self, req, author):
-        worker = next((worker for worker in workers() if worker["name"] == req.get("worker")), None)
+    def registration(self, req, author, is_admin):
+        worker = next((worker for worker in workers(include_admin=True) if worker["name"] == req.get("worker")), None)
         if worker is None:
-            fail(400, "有効な作業者（パート・家族）を選択してください。")
+            fail(400, "有効な登録対象者を選択してください。")
+        if worker["role"] == "admin" and not is_admin:
+            fail(403, "管理者のLINE登録は管理者のみ操作できます。")
         state, revision = self.links()
         members = state["members"]
         member = members.setdefault(worker["name"], {})
@@ -635,7 +748,11 @@ def lambda_handler(event, context):
         action = req.get("action")
         author = claims.get("username") or claims["sub"]
         if action in ("issue", "approve", "unlink"):
-            result = service.registration(req, author)
+            result = service.registration(req, author, "admin" in core.user_groups(claims))
+        elif action == "notify_confirmation":
+            if "admin" not in core.user_groups(claims):
+                fail(403, "管理者への通知再試行は管理者のみ操作できます。")
+            result = service.notify_confirmation(req.get("date"), req.get("job_id"), req.get("name"))
         elif action == "template_history":
             result = service.template_history(req.get("before"))
         elif action in ("prepare", "prepare_partial", "prepare_template"):

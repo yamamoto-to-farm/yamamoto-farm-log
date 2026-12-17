@@ -77,6 +77,37 @@ test("state response validates individual result statuses", () => {
   assert.equal(h.context.validLineState({ members: [], jobs: [{}] }), false);
   assert.equal(h.context.validLineState({ ...initial, jobs: [{ ...job, results: {} }] }), false);
   assert.equal(h.context.validLineState({ ...initial, members: [{ name: "x", worker: "x" }] }), false);
+  const invalid = clone(job);
+  invalid.results["Part A"].admin_notification = { error: "", targets: [{ name: "Admin", status: "invalid", error: "" }] };
+  assert.equal(h.context.validLineState({ ...initial, jobs: [invalid] }), false);
+});
+test("admin registration and confirmation notification retry are restricted to admins", async () => {
+  const h = harness();
+  const pending = { ...clone(job), recorded: true, ack_enabled: true, results: {
+    "Part A": { status: "accepted", confirmed_at: "2026-11-05T00:00:00Z",
+      admin_notification: { error: "", targets: [{ name: "<Admin>", status: "unknown", error: "結果不明" }] } },
+    "Part B": { status: "accepted" },
+  } };
+  h.setState({ members: [...initial.members, { name: "Admin", worker: "admin", role: "admin", linked: false }], jobs: [pending] });
+  h.context.window.currentRole = "family";
+  await h.context.refresh();
+  assert.doesNotMatch(h.element("line-issue-worker").innerHTML, /value="admin"/);
+  assert.doesNotMatch(h.element("line-jobs").innerHTML, /data-line-notify=/);
+  h.context.window.currentRole = "admin";
+  await h.context.refresh();
+  assert.match(h.element("line-issue-worker").innerHTML, /value="admin"/);
+  assert.match(h.element("line-jobs").innerHTML, /&lt;Admin&gt;（結果不明）/);
+  assert.match(h.element("line-jobs").innerHTML, /data-line-notify="job"/);
+  let request;
+  h.context.lineApi = async (action, body) => {
+    if (!action) return { ...initial, jobs: [pending] };
+    request = { action, body };
+    return pending;
+  };
+  await h.element("line-jobs").onclick({ target: { closest: selector => selector === "[data-line-notify]"
+    ? { dataset: { lineNotify: "job", lineNotifyName: "Part A" } } : null } });
+  assert.equal(request.action, "notify_confirmation");
+  assert.equal(request.body.name, "Part A");
 });
 test("daily and template history share receipt counts and a separate, safely escaped body", async () => {
   const h = harness();
@@ -566,6 +597,34 @@ test("recent templates append an older page independently of the plan date and c
     date: old.date, job_id: old.id, confirm: true,
   });
   assert.match(h.element("template-focused-job").innerHTML, /Older[\s\S]+終了/);
+});
+test("template notification retry refreshes an older history item using its own date", async () => {
+  const h = harness();
+  h.context.window.currentRole = "admin";
+  const old = { ...clone(job), id: "old", date: "2026-10-20", kind: "template",
+    title: "Reminder", history_at: 1792458000, recorded: true, ack_enabled: true };
+  old.results[names[0]] = { status: "accepted", confirmed_at: "2026-10-20T00:00:00Z",
+    admin_notification: { error: "", targets: [{ name: "Admin", status: "unknown", error: "結果不明" }] } };
+  const updated = clone(old);
+  updated.results[names[0]].admin_notification.targets[0] = { name: "Admin", status: "accepted", error: "" };
+  let historyRequests = 0;
+  h.context.testApi = async (action, req) => {
+    h.calls.push([action, req && clone(req)]);
+    if (action === "template_history") return { jobs: historyRequests++ ? [] : [old], next_cursor: null };
+    if (action === "notify_confirmation") return updated;
+    return initial;
+  };
+  vm.runInContext("lineApi=testApi", h.context);
+  await h.context.loadTemplateHistory();
+  assert.match(h.element("template-line-jobs").innerHTML, /通知を再試行/);
+  h.setDate("2026-12-01");
+  await h.element("template-line-jobs").onclick({ target: { closest: selector => selector === "[data-line-notify]"
+    ? { dataset: { lineNotify: old.id, lineNotifyName: names[0] } } : null } });
+  assert.deepEqual(h.calls.find(([action]) => action === "notify_confirmation")[1], {
+    date: old.date, job_id: old.id, name: names[0],
+  });
+  assert.match(h.element("template-focused-job").innerHTML, /Reminder[\s\S]*Admin（LINE受付済み）/);
+  assert.doesNotMatch(h.element("template-focused-job").innerHTML, /通知を再試行/);
 });
 test("a history fetch failure is reported without clearing the loaded page", async () => {
   const h = harness();

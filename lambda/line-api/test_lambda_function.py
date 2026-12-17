@@ -48,6 +48,7 @@ with patch.dict(sys.modules, {
 DATE = "2026-11-05"
 UID = "U" + "1" * 32
 OTHER = "U" + "2" * 32
+ADMIN_UID = "U" + "3" * 32
 NAMES = ["Part A", "Part B"]
 
 
@@ -555,14 +556,168 @@ class LineApiTests(unittest.TestCase):
         self.assertEqual(self.line.call_args.args[1]["to"], UID)
         self.assertEqual(self.get("public", "data/workers.json")[2]["role"], "family")
 
-    def test_inactive_family_and_admin_are_not_registration_targets(self):
+    def test_only_admin_can_manage_admin_registration_without_changing_send_recipients(self):
         master = self.get("public", "data/workers.json")
         master[2]["active"] = False
         master.append({"name": "admin", "display": "Admin", "role": "admin"})
         self.store("public", "data/workers.json", master)
-        self.assertEqual([member["worker"] for member in self.call()[1]["members"]], ["a", "b"])
-        for name in ("family", "admin"):
-            self.assertEqual(self.call("issue", {"worker": name})[0], 400)
+        self.assertEqual([member["worker"] for member in self.call()[1]["members"]], ["a", "b", "admin"])
+        self.assertEqual(self.call("issue", {"worker": "family"})[0], 400)
+        family = {**self.claims, "cognito:groups": "[family]"}
+        self.assertEqual(self.call("issue", {"worker": "admin"}, claims=family)[0], 403)
+        self.approve("admin", ADMIN_UID)
+        self.assertEqual(self.call("unlink", {"worker": "admin", "confirm": True}, claims=family)[0], 403)
+        self.assertEqual(self.call("prepare_template", {
+            "date": DATE, "title": "test", "message": "test", "names": ["Admin"],
+        })[0], 409)
+        self.assertEqual(self.get("public", "data/workers.json")[-1]["role"], "admin")
+
+    def test_confirmed_plan_notifies_admin_once_without_exposing_line_identifiers(self):
+        master = self.get("public", "data/workers.json")
+        master.append({"name": "admin", "display": "Admin", "role": "admin"})
+        self.store("public", "data/workers.json", master)
+        self.approve("admin", ADMIN_UID)
+        job = self.ready()
+        self.assertEqual(self.send(job)[0], 200)
+        self.line.reset_mock()
+        for token in ("first", "second"):
+            self.assertEqual(self.receive(f"ack={DATE}/{job['id']}", event_type="postback", reply_token=token)[0], 200)
+        self.assertEqual(self.line.call_count, 2)
+        self.assertEqual(self.line.call_args_list[0].args[0], "message/reply")
+        path, body, retry_key = self.line.call_args_list[1].args
+        self.assertEqual(path, "message/push")
+        self.assertEqual(body["to"], ADMIN_UID)
+        self.assertEqual(body["messages"][0]["text"], f"{NAMES[0]}さんが{DATE}の作業連絡を確認しました。")
+        self.assertTrue(uuid.UUID(retry_key))
+        public = self.call()[1]["jobs"][0]["results"][NAMES[0]]
+        self.assertEqual(public["admin_notification"]["targets"][0]["status"], "accepted")
+        self.assertNotIn(ADMIN_UID, json.dumps(public))
+        self.assertNotIn(retry_key, json.dumps(public))
+
+    def test_notification_failure_preserves_confirmation_and_retries_with_same_key(self):
+        master = self.get("public", "data/workers.json")
+        master.append({"name": "admin", "display": "Admin", "role": "admin"})
+        self.store("public", "data/workers.json", master)
+        self.approve("admin", ADMIN_UID)
+        job = self.ready()
+        self.send(job)
+        self.line.reset_mock()
+        self.line.side_effect = URLError("offline")
+        self.assertEqual(self.receive(f"ack={DATE}/{job['id']}", event_type="postback")[0], 200)
+        retry = self.line.call_args.args[2]
+        result = self.call()[1]["jobs"][0]["results"][NAMES[0]]
+        self.assertIn("confirmed_at", result)
+        self.assertEqual(result["admin_notification"]["targets"][0]["status"], "unknown")
+        request = {"date": DATE, "job_id": job["id"], "name": NAMES[0]}
+        self.assertEqual(self.call("notify_confirmation", request, claims={**self.claims, "cognito:groups": "[family]"})[0], 403)
+        self.line.side_effect = HTTPError("url", 409, "accepted",
+                                         {"x-line-accepted-request-id": "old"}, io.BytesIO())
+        status, updated = self.call("notify_confirmation", request)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.line.call_args.args[2], retry)
+        self.assertEqual(updated["results"][NAMES[0]]["admin_notification"]["targets"][0]["status"], "accepted")
+        count = self.line.call_count
+        self.call("notify_confirmation", request)
+        self.assertEqual(self.line.call_count, count)
+
+    def test_missing_admin_can_be_registered_then_notification_retried(self):
+        job = self.ready()
+        self.send(job)
+        self.receive(f"ack={DATE}/{job['id']}", event_type="postback")
+        result = self.call()[1]["jobs"][0]["results"][NAMES[0]]
+        self.assertIn("未登録", result["admin_notification"]["error"])
+        master = self.get("public", "data/workers.json")
+        master.append({"name": "admin", "display": "Admin", "role": "admin"})
+        self.store("public", "data/workers.json", master)
+        self.approve("admin", ADMIN_UID)
+        self.line.reset_mock()
+        status, updated = self.call("notify_confirmation", {"date": DATE, "job_id": job["id"], "name": NAMES[0]})
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["results"][NAMES[0]]["admin_notification"]["targets"][0]["status"], "accepted")
+        self.line.assert_called_once()
+
+    def test_notification_retry_stops_when_admin_is_unlinked_or_retry_key_expires(self):
+        master = self.get("public", "data/workers.json")
+        master.append({"name": "admin", "display": "Admin", "role": "admin"})
+        self.store("public", "data/workers.json", master)
+        self.approve("admin", ADMIN_UID)
+        job = self.ready()
+        self.send(job)
+        self.line.side_effect = TimeoutError()
+        self.receive(f"ack={DATE}/{job['id']}", event_type="postback")
+        request = {"date": DATE, "job_id": job["id"], "name": NAMES[0]}
+        self.line.reset_mock()
+        with patch.object(api.time, "time", return_value=time_far_future()):
+            self.assertEqual(self.call("notify_confirmation", request)[0], 409)
+        self.assertEqual(self.call("unlink", {"worker": "admin", "confirm": True})[0], 200)
+        self.assertEqual(self.call("notify_confirmation", request)[0], 409)
+        self.line.assert_not_called()
+
+    def test_template_confirmation_notifies_admin_once_with_title(self):
+        master = self.get("public", "data/workers.json")
+        master.append({"name": "admin", "display": "Admin", "role": "admin"})
+        self.store("public", "data/workers.json", master)
+        self.approve("admin", ADMIN_UID)
+        self.approve("a", UID)
+        status, job = self.call("prepare_template", {
+            "date": DATE, "title": "Shift reminder", "message": "Private body", "names": [NAMES[0]],
+        })
+        self.assertEqual(status, 200)
+        self.send(job)
+        self.line.reset_mock()
+        for token in ("first", "second"):
+            self.assertEqual(self.receive(f"ack={DATE}/{job['id']}", event_type="postback", reply_token=token)[0], 200)
+        self.assertEqual(self.line.call_count, 2)
+        path, body, retry_key = self.line.call_args_list[1].args
+        self.assertEqual(path, "message/push")
+        self.assertEqual(body["to"], ADMIN_UID)
+        self.assertEqual(body["messages"][0]["text"], f"{NAMES[0]}さんが定型文「Shift reminder」を確認しました。")
+        self.assertTrue(uuid.UUID(retry_key))
+        result = self.call()[1]["jobs"][0]["results"][NAMES[0]]
+        self.assertEqual(result["admin_notification"]["targets"][0]["status"], "accepted")
+        self.assertNotIn(ADMIN_UID, json.dumps(result))
+
+    def test_template_notification_can_retry_with_original_key(self):
+        master = self.get("public", "data/workers.json")
+        master.append({"name": "admin", "display": "Admin", "role": "admin"})
+        self.store("public", "data/workers.json", master)
+        self.approve("admin", ADMIN_UID)
+        self.approve("a", UID)
+        status, job = self.call("prepare_template", {
+            "date": DATE, "title": "Reminder", "message": "test", "names": [NAMES[0]],
+        })
+        self.assertEqual(status, 200)
+        self.send(job)
+        self.line.reset_mock()
+        self.line.side_effect = URLError("offline")
+        self.receive(f"ack={DATE}/{job['id']}", event_type="postback")
+        retry_key = self.line.call_args.args[2]
+        result = self.call()[1]["jobs"][0]["results"][NAMES[0]]
+        self.assertIn("confirmed_at", result)
+        self.assertEqual(result["admin_notification"]["targets"][0]["status"], "unknown")
+        self.line.side_effect = None
+        status, updated = self.call("notify_confirmation", {"date": DATE, "job_id": job["id"], "name": NAMES[0]})
+        self.assertEqual(status, 200)
+        self.assertEqual(self.line.call_args.args[2], retry_key)
+        self.assertEqual(self.line.call_args.args[1]["messages"][0]["text"],
+                         f"{NAMES[0]}さんが定型文「Reminder」を確認しました。")
+        self.assertEqual(updated["results"][NAMES[0]]["admin_notification"]["targets"][0]["status"], "accepted")
+
+    def test_previously_confirmed_template_is_not_notified_retroactively(self):
+        self.approve("a", UID)
+        status, job = self.call("prepare_template", {
+            "date": DATE, "title": "Old reminder", "message": "test", "names": [NAMES[0]],
+        })
+        self.assertEqual(status, 200)
+        self.send(job)
+        key = f"shift/line/deliveries/{DATE}.json"
+        day = self.get("private", key)
+        day["jobs"][job["id"]]["results"][NAMES[0]]["confirmed_at"] = "2026-11-05T00:00:00+00:00"
+        self.store("private", key, day)
+        self.line.reset_mock()
+        self.receive(f"ack={DATE}/{job['id']}", event_type="postback")
+        self.line.assert_not_called()
+        self.assertNotIn("admin_notification", self.call()[1]["jobs"][0]["results"][NAMES[0]])
 
     def test_exact_5000_utf16_units_are_accepted(self):
         self.approve("a", UID)

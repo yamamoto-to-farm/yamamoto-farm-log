@@ -56,20 +56,26 @@ export function validLineState(value) {
 
 const validJob = job => job && typeof job.id === "string" && typeof job.message === "string"
   && Array.isArray(job.names) && job.names.every(name => typeof name === "string")
-  && job.results && job.names.every(name => Object.hasOwn(labels, job.results[name]?.status))
+  && job.results && job.names.every(name => {
+    const result = job.results[name], notification = result?.admin_notification;
+    return Object.hasOwn(labels, result?.status) && (notification === undefined || notification
+      && typeof notification.error === "string" && Array.isArray(notification.targets)
+      && notification.targets.every(target => target && typeof target.name === "string"
+        && Object.hasOwn(labels, target.status) && typeof target.error === "string"));
+  })
   && (job.omitted === undefined || Array.isArray(job.omitted)
     && job.omitted.every(item => item && typeof item.name === "string" && Object.hasOwn(omissionLabels, item.reason)));
 
 function renderState() {
-  renderIssueOptions(state.members.filter(member => !member.linked));
+  renderIssueOptions(state.members.filter(member => !member.linked && (member.role !== "admin" || window.currentRole === "admin")));
   const members = [...state.members].sort((a, b) => Number(Boolean(b.pending)) - Number(Boolean(a.pending)));
   el("line-members").innerHTML = members.map(member => `<article class="line-member">
-    <strong>${escape(member.name)}</strong>
+    <strong>${escape(member.name)}${member.role === "admin" ? "（管理者・確認通知先）" : ""}</strong>
     <p>${member.linked ? `${member.blocked ? "ブロック検知・送信停止" : "登録済み"}：${escape(member.display_name)}`
       : member.pending ? `承認待ち：LINE表示名「${escape(member.pending.display_name)}」`
         : "未登録"}</p>
-    ${member.pending ? `<button type="button" class="primary-btn" data-line-approve="${escape(member.worker)}">本人を確認して承認</button>` : ""}
-    ${member.linked || member.pending ? `<button type="button" class="secondary-btn" data-line-unlink="${escape(member.worker)}">解除・取消</button>` : ""}
+    ${member.pending && (member.role !== "admin" || window.currentRole === "admin") ? `<button type="button" class="primary-btn" data-line-approve="${escape(member.worker)}">本人を確認して承認</button>` : ""}
+    ${(member.linked || member.pending) && (member.role !== "admin" || window.currentRole === "admin") ? `<button type="button" class="secondary-btn" data-line-unlink="${escape(member.worker)}">解除・取消</button>` : ""}
   </article>`).join("") || "<p>登録対象の作業者がいません。</p>";
   renderJobs();
   decorateLineCards();
@@ -144,7 +150,8 @@ function jobHistory(jobs) {
     <summary>${historySummary(job)}</summary>
     <p>送信記録の日付：${escape(job.date)}</p>
     <ul>${job.names.map(name => `<li>${escape(name)}：${escape(recipientStatus(job, name))}
-      ${job.results[name].error ? `<p class="msg-error">${escape(job.results[name].error)}</p>` : ""}</li>`).join("")}
+      ${job.results[name].error ? `<p class="msg-error">${escape(job.results[name].error)}</p>` : ""}
+      ${confirmationNotification(job, name)}</li>`).join("")}
       ${omissions(job).map(item => `<li>${escape(item.name)}：${item.reason === "accepted" ? "別の履歴でLINE受付済み（今回は送信対象外）" : `送信対象外（${omissionLabels[item.reason]}）`}</li>`).join("")}</ul>
     <figure class="line-job-body">
       <figcaption>本文</figcaption>
@@ -156,6 +163,16 @@ ${escape(job.message)}</pre>
     ${!job.recorded && !job.closed ? `<button type="button" class="primary-btn" data-line-resume="${escape(job.id)}">内容を確認して送信・再試行</button>
       <button type="button" class="secondary-btn" data-line-close="${escape(job.id)}">未送信分の送信を終了</button>` : ""}
   </details>`).join("") || "<p>この日のLINE送信履歴はありません。</p>";
+}
+
+function confirmationNotification(job, name) {
+  const notification = job.results[name].admin_notification;
+  if (!notification) return "";
+  const incomplete = notification.error || notification.targets.some(target => target.status !== "accepted");
+  return `<p class="${incomplete ? "msg-error" : "msg-muted"}">管理者への確認通知：
+    ${notification.error ? escape(notification.error) : notification.targets.map(target =>
+      `${escape(target.name)}（${escape(target.status === "accepted" ? "LINE受付済み" : target.error || "未完了")}）`).join("・")}
+    ${incomplete && window.currentRole === "admin" ? `<button type="button" class="secondary-btn" data-line-notify="${escape(job.id)}" data-line-notify-name="${escape(name)}">通知を再試行</button>` : ""}</p>`;
 }
 
 export async function loadTemplateHistory(mode = "initial") {
@@ -440,7 +457,7 @@ async function prepare(group, displayedNames) {
 }
 
 export function renderTemplateRecipients() {
-  const members = state?.members.filter(member => member.linked && !member.blocked) ?? [];
+  const members = state?.members.filter(member => member.role !== "admin" && member.linked && !member.blocked) ?? [];
   for (const form of el("template-list").querySelectorAll("[data-template-send]")) {
     const fieldset = form.querySelector("[data-template-recipients]");
     const selected = new Set([...fieldset.querySelectorAll("input:checked")].map(input => input.value));
@@ -604,12 +621,19 @@ export function initLineMessaging(options) {
       ? memberAction("approve", button.dataset.lineApprove) : memberAction("unlink", button.dataset.lineUnlink), registrationNotice);
   };
   const handleHistory = event => {
+    const notify = event.target.closest("[data-line-notify]");
     const resume = event.target.closest("[data-line-resume]");
     const close = event.target.closest("[data-line-close]");
-    const id = resume?.dataset.lineResume ?? close?.dataset.lineClose;
+    const id = notify?.dataset.lineNotify ?? resume?.dataset.lineResume ?? close?.dataset.lineClose;
     const job = id && (state?.jobs.find(job => job.id === id) || templateJobs.find(job => job.id === id)
       || (focusedTemplateJob?.id === id ? focusedTemplateJob : null));
     if (!job) return;
+    if (notify) return guarded(async () => {
+      const updated = await lineApi("notify_confirmation", { date: job.date, job_id: job.id, name: notify.dataset.lineNotifyName });
+      await refresh();
+      if (isTemplate(job)) await refreshAfterTemplateAction(updated);
+      notice("管理者への通知結果を更新しました。");
+    });
     if (resume) showConfirmation(job);
     if (close && window.confirm("この送信の未送信分を終了します。受付済み分の取り消しはできません。よろしいですか？")) {
       return guarded(async () => {
