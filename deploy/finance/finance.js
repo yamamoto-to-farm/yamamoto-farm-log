@@ -8,7 +8,8 @@ import {
   annualCategoryTotals, annualComparison, nextForecast, periodPreset, needsReview, sortItems, unclassifiedGroups, uploadOutcome,
 } from "./finance-logic.js?v=20261107-dashboard-1";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
-import { initSuppliers, originalControl, displayQuantity } from "./supplier-invoices.js?v=20261121-paper-invoices-6";
+import { initSuppliers, originalControl, displayQuantity } from "./supplier-invoices.js?v=20261218-chart-1";
+import { renderAnnualDonut } from "./monthly-chart.js?v=20261218-1";
 
 const el = id => document.getElementById(id);
 const pageSize = 30;
@@ -354,30 +355,7 @@ function renderAnnualChart() {
         + (comparison.percent === null ? "（前年合計が0以下のため増減率なし）" : `（${comparison.percent > 0 ? "+" : ""}${comparison.percent.toFixed(1)}%）`));
   const area = el("annual-chart");
   area.replaceChildren();
-  if (annual.drawable) {
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", "0 0 120 120");
-    svg.setAttribute("class", "finance-donut");
-    svg.setAttribute("role", "img");
-    svg.setAttribute("aria-label", `${year}年の分類割合：${annual.rows.map(row => `${row.category} ${row.percent.toFixed(1)}%`).join("、")}`);
-    let offset = 0;
-    for (const row of annual.rows.filter(row => row.amount > 0)) {
-      const circle = document.createElementNS("http://www.w3.org/2000/svg", "circle");
-      for (const [key, value] of Object.entries({
-        cx: 60, cy: 60, r: 44, fill: "none", "stroke-width": 20, pathLength: 100,
-        "stroke-dasharray": `${row.percent} ${100 - row.percent}`,
-        "stroke-dashoffset": -offset, transform: "rotate(-90 60 60)",
-        class: `category-${categories.indexOf(row.category)}`,
-      })) circle.setAttribute(key, String(value));
-      svg.appendChild(circle);
-      offset += row.percent;
-    }
-    area.append(svg);
-  } else {
-    area.append(node("p", annual.rows.some(row => row.amount < 0)
-      ? "返品等で分類別合計がマイナスのため、円グラフは表示せず金額を表示します。"
-      : "対象年の分類割合を表示できる購入金額がありません。"));
-  }
+  renderAnnualDonut(area, annual, categories, year);
   const table = node("table");
   table.append(node("caption", `${year}年の分類別金額・割合`));
   const head = node("tr");

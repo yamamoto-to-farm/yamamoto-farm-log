@@ -5,6 +5,7 @@ import { todayLocalYmd } from "/common/date-utils.js?v=1";
 import { hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { analyzeSales } from "./sales-logic.js?v=20261125-1";
 import { salesApi as api, openSettlementPdf } from "./sales-api.js?v=20261125-1";
+import { renderMonthlyChart } from "/finance/monthly-chart.js?v=20261218-1";
 
 const startDate = "2026-11-01";
 const el = id => document.getElementById(id);
@@ -71,30 +72,19 @@ function reviewCell(row) {
 }
 
 function renderTrends(monthly) {
-  const area = el("trends");
-  area.replaceChildren();
-  if (!monthly.length) { area.textContent = "対象期間に取得済みの明細はありません。"; return; }
-  const maxAmount = Math.max(...monthly.map(row => row.amount), 1);
-  const maxPrice = Math.max(...monthly.map(row => row.amount / row.quantity), 1);
+  const months = new Map();
   for (const row of monthly) {
-    for (const [label, value, max, cls] of [
-      ["売上", row.amount, maxAmount, ""], ["平均単価", row.amount / row.quantity, maxPrice, "sales-unit-bar"],
-    ]) {
-      const line = document.createElement("div");
-      line.className = "sales-trend";
-      const title = document.createElement("span");
-      title.textContent = `${row.month} ${row.product} ${label}`;
-      const bar = document.createElement("div");
-      bar.className = `sales-bar ${cls}`;
-      const fill = document.createElement("span");
-      fill.style.width = `${100 * value / max}%`;
-      bar.append(fill);
-      const number = document.createElement("span");
-      number.textContent = `${format(value)}円`;
-      line.append(title, bar, number);
-      area.append(line);
-    }
+    if (!months.has(row.month)) months.set(row.month, { month: row.month, total: 0, quantity: 0, products: new Set() });
+    const month = months.get(row.month);
+    month.total += row.amount;
+    month.quantity += row.quantity;
+    month.products.add(row.product);
   }
+  const rows = [...months.values()].map(row => ({ ...row, categories: { "売上": row.total } }));
+  renderMonthlyChart(el("trends"), rows, ["売上"], {
+    secondaryLabel: row => row.products.size === 1 && row.quantity
+      ? `平均単価 ${format(row.total / row.quantity)}円` : "単価は品名別を参照",
+  });
 }
 
 function render() {

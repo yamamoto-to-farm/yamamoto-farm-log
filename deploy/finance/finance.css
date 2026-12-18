@@ -43,6 +43,11 @@ td small { display: block; color: #536574; margin-top: 5px; white-space: pre-wra
 .finance-column { flex: 1 0 80px; text-align: center; font-size: .8rem; display: grid; grid-template-rows: 24px 200px 28px; border: 0; border-radius: 0; padding: 0; background: transparent; color: inherit; }
 .finance-column:hover, .finance-column:focus-visible { background: #3279af0d; outline: 2px solid #3279af; outline-offset: -2px; }
 .finance-column > span { white-space: nowrap; line-height: 24px; }
+.finance-chart--two-labels .finance-axis { margin-top: 48px; }
+.finance-chart--two-labels .finance-grid { top: 48px; }
+.finance-chart--two-labels .finance-column { grid-template-rows: 48px 200px 28px; }
+.finance-chart--two-labels .finance-column > span:first-child { display: flex; flex-direction: column; }
+.finance-chart-negative { font-size: .75rem; color: #854500; white-space: nowrap; }
 .finance-stack { height: 200px; display: flex; flex-direction: column; justify-content: end; margin: 0 14px; }
 .finance-segment { flex-shrink: 0; min-height: 0; }
 .category-0 { background: #3279af; }
@@ -51,6 +56,7 @@ td small { display: block; color: #536574; margin-top: 5px; white-space: pre-wra
 .category-3 { background: #be6d32; }
 .category-4 { background: #258d92; }
 .category-5 { background: #6b7280; }
+.category-6 { background: #a55864; }
 .finance-record { border-bottom: 1px solid #dce4e8; padding: 12px 0; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .finance-record p { flex: 1 1 230px; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .finance-record-panel > summary { cursor: pointer; }
@@ -66,6 +72,7 @@ td small { display: block; color: #536574; margin-top: 5px; white-space: pre-wra
 .finance-donut .category-3 { stroke: #be6d32; }
 .finance-donut .category-4 { stroke: #258d92; }
 .finance-donut .category-5 { stroke: #6b7280; }
+.finance-donut .category-6 { stroke: #a55864; }
 dialog { max-width: 560px; width: calc(100% - 48px); max-height: 85dvh; overflow-y: auto; border: 1px solid #bac9cc; border-radius: 10px; padding: 20px; }
 dialog::backdrop { background: #172f4266; }
 #edit-form label { margin: 14px 0; }

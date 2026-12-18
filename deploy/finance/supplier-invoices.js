@@ -1,5 +1,6 @@
 import { invoiceSuggestions, recognizeInvoice, supplierCategories } from "./supplier-ocr.js?v=20261121-paper-invoices-4";
-import { annualComparison, formatYen, monthlyTotals } from "./finance-logic.js?v=20261107-dashboard-1";
+import { annualComparison, categories, formatYen, monthlyTotals } from "./finance-logic.js?v=20261107-dashboard-1";
+import { renderAnnualDonut, renderMonthlyChart } from "./monthly-chart.js?v=20261218-1";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
 
 const el = id => document.getElementById(id);
@@ -246,6 +247,7 @@ function selectedFile() {
 }
 
 export function initSuppliers(api, onLoaded) {
+  const chartCategories = [...categories, "種苗費"];
   el("paper-invoice-content").append(el("supplier-panel-template").content.cloneNode(true));
   const result = el("supplier-status");
   const ocrStatus = el("supplier-ocr-status");
@@ -319,35 +321,52 @@ export function initSuppliers(api, onLoaded) {
     const monthly = el("supplier-monthly");
     monthly.replaceChildren();
     const months = monthlyTotals(filtered, "trade");
-    const maximum = Math.max(1, ...months.map(month => month.total));
+    const legend = el("supplier-legend");
+    legend.replaceChildren();
+    for (const [index, category] of chartCategories.entries()) {
+      const label = node("span");
+      const key = node("span");
+      key.className = `finance-key category-${index}`;
+      label.append(key, document.createTextNode(category));
+      legend.append(label);
+    }
+    el("supplier-chart-note").textContent = months.some(month => Object.values(month.categories).some(amount => amount < 0))
+      ? "分類別合計がマイナスの月は棒を表示しません。金額は下の表をご確認ください。" : "";
+    renderMonthlyChart(el("supplier-chart"), months, chartCategories, {
+      onSelect: month => {
+        el("supplier-from").value = el("supplier-to").value = month;
+        renderDashboard();
+        el("supplier-details-section").open = true;
+        el("supplier-details-section").scrollIntoView({ behavior: "smooth", block: "start" });
+      },
+    });
     for (const month of months) {
       const row = node("tr");
-      const trend = node("td");
-      if (month.total >= 0) {
-        const bar = node("progress");
-        bar.max = maximum;
-        bar.value = month.total;
-        bar.setAttribute("aria-label", `${month.month}の明細額 ${formatYen(month.total)}`);
-        trend.append(bar);
-      } else trend.textContent = "マイナス";
-      row.append(node("td", month.month), node("td", formatYen(month.total)), trend,
+      row.append(node("td", month.month), node("td", formatYen(month.total)),
         node("td", Object.entries(month.categories).map(([category, amount]) => `${category} ${formatYen(amount)}`).join(" ／ ")));
       monthly.append(row);
     }
     const annual = el("supplier-annual");
     annual.replaceChildren();
     const year = Number(el("supplier-year").value);
+    const annualChart = el("supplier-annual-chart");
+    annualChart.replaceChildren();
     if (year) {
       const comparison = annualComparison(all, todayLocalYmd(), year);
       const current = comparison.current;
+      renderAnnualDonut(annualChart, current, chartCategories, year);
       el("supplier-annual-note").textContent = `${current.start}〜${current.end}の発行分：${formatYen(current.total)}。`
         + (comparison.difference === null ? "前年比較に必要なデータがありません。"
           : `前年同期との差：${formatYen(comparison.difference)}。`)
         + "未取り込み分は含まず、繰越残高等を含むため参考値です。";
       for (const value of current.rows.filter(row => row.amount !== 0)) {
         const row = node("tr");
-        row.append(...[value.category, formatYen(value.amount),
-          value.percent === null ? "—" : `${value.percent.toFixed(1)}%`].map(text => node("td", text)));
+        const category = node("td");
+        const key = node("span");
+        key.className = `finance-key category-${chartCategories.indexOf(value.category)}`;
+        category.append(key, document.createTextNode(value.category));
+        row.append(category, node("td", formatYen(value.amount)),
+          node("td", value.percent === null ? "—" : `${value.percent.toFixed(1)}%`));
         annual.append(row);
       }
     }

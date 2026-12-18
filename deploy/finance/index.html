@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer">
   <title>経費分析・請求書管理 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
-  <link rel="stylesheet" href="./finance.css?v=20261121-paper-invoices-2">
+  <link rel="stylesheet" href="./finance.css?v=20261218-chart-1">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
 </head>
@@ -183,14 +183,19 @@
           <label>品名<input id="supplier-query" type="search"></label>
         </div>
         <p id="supplier-filter-status" class="finance-note" role="status"></p>
+        <div id="supplier-legend" class="finance-legend"></div>
+        <p class="finance-note">月の棒を押すと、その月の請求明細を表示します。</p>
+        <p id="supplier-chart-note" class="finance-note"></p>
+        <div id="supplier-chart" class="finance-chart" role="group" aria-label="月別請求明細グラフ"></div>
         <div class="finance-scroll" tabindex="0" role="region" aria-label="月別請求明細集計">
-          <table><thead><tr><th>発行月</th><th>明細額</th><th>推移</th><th>分類別</th></tr></thead><tbody id="supplier-monthly"></tbody></table>
+          <table><thead><tr><th>発行月</th><th>明細額</th><th>分類別</th></tr></thead><tbody id="supplier-monthly"></tbody></table>
         </div>
       </section>
       <section class="card">
         <h2>年間の分類割合・前年比較</h2>
         <label>対象年<select id="supplier-year"></select></label>
         <p id="supplier-annual-note" class="finance-note"></p>
+        <div id="supplier-annual-chart" class="finance-annual"></div>
         <div class="finance-scroll" tabindex="0" role="region" aria-label="年間請求明細集計">
           <table><thead><tr><th>分類</th><th>金額</th><th>割合</th></tr></thead><tbody id="supplier-annual"></tbody></table>
         </div>
@@ -202,7 +207,7 @@
           <table><thead><tr><th>仕入先・品名</th><th>件数・金額</th><th>分類</th></tr></thead><tbody id="supplier-groups"></tbody></table>
         </div>
       </details>
-      <details class="card finance-record-panel">
+      <details id="supplier-details-section" class="card finance-record-panel">
         <summary><h2>請求明細・分類修正</h2></summary>
         <div class="finance-scroll" tabindex="0" role="region" aria-label="保存済みの請求明細">
           <table><thead><tr><th>発行日・仕入先</th><th>品名</th><th>数量 / 単価</th><th>金額</th><th>分類</th><th>操作</th></tr></thead><tbody id="supplier-saved-items"></tbody></table>
@@ -259,6 +264,6 @@
       <p role="status" id="supplier-status"></p>
     </details>
   </template>
-  <script type="module" src="./finance.js?v=20261121-paper-invoices-7"></script>
+  <script type="module" src="./finance.js?v=20261218-chart-1"></script>
 </body>
 </html>
