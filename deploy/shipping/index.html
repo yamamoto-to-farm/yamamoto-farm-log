@@ -37,8 +37,8 @@
 
     <!-- 未計量リスト -->
     <h2 class="section-title">未計量の出荷申込一覧</h2>
-    <div class="card" id="unresolvedArea" aria-live="polite"></div>
-    <div class="card" id="unshippedArea"></div>
+    <div class="card" id="unresolvedArea" aria-live="polite" hidden></div>
+    <div class="card" id="unshippedArea">読み込み中です…</div>
     <div class="card" id="shippingSummary" role="status" aria-live="polite" style="white-space: pre-line;">
       対象を選択すると、基数と重量の割当内容を表示します。
     </div>
@@ -71,7 +71,7 @@
     import { verifyLocalAuth } from "/common/ui.js";
     import { renderHeader } from "/common/header.js";
     import { attachWorkDoneButton } from "/common/utils.js";
-    import { initShippingPage } from "./shipping.js?v=20261218-1";
+    import { initShippingPage } from "./shipping.js?v=20261218-2";
     import { todayLocalYmd } from "/common/date-utils.js?v=1";
 
     window.addEventListener("DOMContentLoaded", async () => {

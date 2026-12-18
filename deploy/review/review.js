@@ -1,5 +1,5 @@
 import { loadStrictCsv } from "/common/strict-csv.js?v=20261218-1";
-import { reconcileShipping } from "/common/shipping-reconciliation.js?v=20261218-1";
+import { reconcileShipping } from "/common/shipping-reconciliation.js?v=20261218-2";
 import { safeFieldName, safeFileName } from "/common/utils.js";
 
 const ORIGIN = "https://yamamoto-farm-log.s3.ap-northeast-1.amazonaws.com";
@@ -51,8 +51,7 @@ export function buildRecordReview(planting, harvest, weight) {
   }
   const unweighed = [...reconciliation.groups.values()]
     .filter(group => !reconciliation.blockedRefs.has(group.plantingRef) && group.harvested - group.assigned > 0.000001);
-  const excess = [...lots.values()].filter(lot => lot.weighed > lot.harvested + 0.000001);
-  return { lots, reconciliation, unweighed, excess, unknown: [...unknown] };
+  return { lots, reconciliation, unweighed, unknown: [...unknown] };
 }
 
 export function summaryMismatch(lot, summary) {
@@ -121,21 +120,25 @@ export async function initRecordReview() {
     ]);
     const review = buildRecordReview(planting.rows, harvest.rows, weight.rows);
     const lotLink = ref => `/fields/lot-history.html?ref=${encodeURIComponent(ref)}`;
-    addList(host, "対応付けが必要な出荷", review.reconciliation.unresolved.map(({ row, reason }) => ({
-      text: `${row.shippingDate} / ${row.field} / ${row.plantingRef} / ${row.bins}基：${reason}`,
-      href: "/shipping/index.html", linkLabel: "対応付け"
-    })));
+    addList(host, "収穫・出荷の不整合", [
+      ...review.reconciliation.issues.map(group => ({
+        text: `${group.shippingDate} / ${group.field} / ${group.plantingRef}：${group.reason}（収穫 ${Number(group.harvested.toFixed(6))}基 / 出荷 ${Number(group.assigned.toFixed(6))}基）`,
+        href: review.lots.has(refKey(group.plantingRef)) ? lotLink(group.plantingRef) : "",
+        linkLabel: "ロット履歴"
+      })),
+      ...review.reconciliation.unresolved.map(({ row, reason }) => ({
+        text: `${row.shippingDate} / ${row.field} / ${row.plantingRef} / 出荷 ${row.bins}基：${reason}`,
+        href: review.lots.has(refKey(row.plantingRef)) ? lotLink(row.plantingRef) : "",
+        linkLabel: "ロット履歴"
+      }))
+    ]);
     addList(host, "未計量の収穫", review.unweighed.map(group => ({
       text: `${group.shippingDate} / ${group.field} / ${group.plantingRef}：${Number((group.harvested - group.assigned).toFixed(6))}基`,
       href: "/shipping/index.html", linkLabel: "出荷画面"
     })));
-    addList(host, "基数の超過・定植ID不明", [
-      ...review.excess.map(lot => ({
-        text: `${lot.planting.plantingRef}：収穫 ${lot.harvested}基 / 計量 ${lot.weighed}基`,
-        href: lotLink(lot.planting.plantingRef), linkLabel: "ロット履歴"
-      })),
-      ...review.unknown.map(ref => ({ text: `${ref}：定植記録が見つかりません`, href: "/shipping/index.html", linkLabel: "出荷画面" }))
-    ]);
+    addList(host, "定植ID不明", review.unknown.map(ref => ({
+      text: `${ref}：定植記録が見つかりません`
+    })));
 
     status.textContent = "収穫・出荷の照合が完了しました。サマリーを確認しています…";
     let index;

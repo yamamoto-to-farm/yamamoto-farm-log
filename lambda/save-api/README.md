@@ -57,7 +57,10 @@ application-level protection. The ETag protects the weight CSV itself, not
 simultaneous changes to a separate harvest CSV.
 
 New weight rows store their source harvest shipping-date allocations in the
-`harvestAllocations` CSV column. Legacy rows with ambiguous source dates are
-shown for manual allocation in the shipping page rather than inferred. A lot
-with an unresolved row is temporarily excluded from new weighing. A backup
-restore can reintroduce legacy rows and require manual confirmation again.
+`harvestAllocations` CSV column. Existing allocations, including splits across
+dates, remain authoritative. Rows without allocations are matched using their
+shipping date and planting ID. The shipping page displays unweighed harvests
+for the selected date; change the harvest application's shipping date before
+recording a postponed shipment. Missing harvests and excess shipped bins are
+shown in the record-review page. Invalid allocation data blocks weighing for
+the affected planting ID until it is corrected.

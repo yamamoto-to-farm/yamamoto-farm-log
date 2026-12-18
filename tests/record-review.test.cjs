@@ -14,15 +14,17 @@ const planting = [{ plantingRef: "lot", field: "field", plantDate: "2026-01-01" 
 const harvest = [{ plantingRef: "lot", shippingDate: "2026-12-01", harvestDate: "2026-11-30", field: "field", amount: "3" }];
 const weight = [{ plantingRef: "lot", shippingDate: "2026-12-01", field: "field", bins: "2", totalWeight: "500" }];
 
-test("review separates unweighed, unresolved and excess quantities", () => {
+test("review separates unweighed and date-specific discrepancies", () => {
   const normal = context.buildRecordReview(planting, harvest, weight);
   assert.equal(normal.unweighed.length, 1);
   assert.equal(normal.unweighed[0].harvested - normal.unweighed[0].assigned, 1);
   const unknownDate = context.buildRecordReview(planting, harvest, [{ ...weight[0], shippingDate: "2026-12-02" }]);
-  assert.equal(unknownDate.unweighed.length, 0);
-  assert.equal(unknownDate.reconciliation.unresolved.length, 1);
+  assert.equal(unknownDate.unweighed.length, 1);
+  assert.equal(unknownDate.reconciliation.issues[0].shippingDate, "2026-12-02");
+  assert.equal(unknownDate.reconciliation.issues[0].assigned, 2);
   const excess = context.buildRecordReview(planting, harvest, [{ ...weight[0], bins: "4" }]);
-  assert.equal(excess.excess.length, 1);
+  assert.equal(excess.reconciliation.issues[0].harvested, 3);
+  assert.equal(excess.reconciliation.issues[0].assigned, 4);
 });
 
 test("malformed source is reported rather than counted as zero", () => {
@@ -50,6 +52,7 @@ test("index failure keeps record results visible and reports summary as unavaila
     append(...children) { this.children.push(...children); },
     replaceChildren() { this.children = []; }
   });
+
   const status = node();
   const host = node();
   context.document = {
@@ -67,4 +70,28 @@ test("index failure keeps record results visible and reports summary as unavaila
   assert.equal(host.children.length, 4);
   assert.match(host.children[1].children[0].textContent, /未計量/);
   assert.match(host.children[3].children[0].textContent, /確認不能/);
+});
+
+test("review displays the date, lot and quantities of a shipment exceeding its harvest", async () => {
+  const node = () => ({
+    children: [], textContent: "",
+    appendChild(child) { this.children.push(child); },
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children = []; }
+  });
+  const status = node();
+  const host = node();
+  context.document = {
+    getElementById: id => id === "review-status" ? status : host,
+    createElement: node,
+    createTextNode: text => ({ textContent: text })
+  };
+  context.console = { error() {} };
+  context.loadStrictCsv = async path => ({
+    rows: path.includes("/planting/") ? planting : path.includes("/harvest/") ? harvest : [{ ...weight[0], bins: "4" }]
+  });
+  context.fetch = async () => ({ ok: false, status: 403 });
+  await context.initRecordReview();
+  const issueText = host.children[0].children[1].children[0].children[0].textContent;
+  assert.match(issueText, /2026-12-01.*lot.*収穫 3基 \/ 出荷 4基/);
 });

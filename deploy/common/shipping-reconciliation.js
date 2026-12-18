@@ -6,18 +6,23 @@ export function shippingGroupKey(date, ref) {
 
 export function reconcileShipping(harvestRows, weightRows) {
   const groups = new Map();
-  for (const row of harvestRows) {
-    const key = shippingGroupKey(row.shippingDate, row.plantingRef);
+  function getGroup(date, ref, field) {
+    const key = shippingGroupKey(date, ref);
     if (!groups.has(key)) {
       groups.set(key, {
-        key, shippingDate: row.shippingDate, plantingRef: row.plantingRef,
-        field: row.field, harvested: 0, assigned: 0
+        key, shippingDate: date, plantingRef: ref, field,
+        harvested: 0, assigned: 0, harvestCount: 0
       });
     }
-    groups.get(key).harvested += Number(row.amount);
+    return groups.get(key);
   }
 
-  const candidates = [];
+  for (const row of harvestRows) {
+    const group = getGroup(row.shippingDate, row.plantingRef, row.field);
+    group.harvested += Number(row.amount);
+    group.harvestCount++;
+  }
+
   const unresolved = [];
   weightRows.forEach((row, index) => {
     let allocations;
@@ -30,21 +35,19 @@ export function reconcileShipping(harvestRows, weightRows) {
       }
       if (!reason && (!Array.isArray(allocations) || !allocations.length)) reason = "対応付けが空です";
     } else {
-      const key = shippingGroupKey(row.shippingDate, row.plantingRef);
-      const matchingGroups = [...groups.values()].filter(group => group.plantingRef === row.plantingRef);
-      if (groups.has(key) && matchingGroups.length === 1) {
-        allocations = [{ shippingDate: row.shippingDate, bins: Number(row.bins) }];
-      } else {
-        reason = "元の収穫日が不明です";
-      }
+      allocations = [{ shippingDate: row.shippingDate, bins: Number(row.bins) }];
     }
     if (!reason) {
       const seen = new Set();
       let total = 0;
       for (const allocation of allocations) {
-        const key = shippingGroupKey(allocation?.shippingDate, row.plantingRef);
+        const date = allocation?.shippingDate;
+        const key = shippingGroupKey(date, row.plantingRef);
         const bins = allocation?.bins;
-        if (!groups.has(key) || seen.has(key) || typeof bins !== "number" || !Number.isFinite(bins) || bins <= 0) {
+        const parsed = typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date)
+          ? new Date(`${date}T00:00:00Z`) : null;
+        if (!parsed || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date ||
+            seen.has(key) || typeof bins !== "number" || !Number.isFinite(bins) || bins <= 0) {
           reason = "対応先または基数が不正です";
           break;
         }
@@ -53,31 +56,21 @@ export function reconcileShipping(harvestRows, weightRows) {
       }
       if (!reason && Math.abs(total - Number(row.bins)) > EPSILON) reason = "対応基数の合計が出荷基数と一致しません";
     }
-    if (reason) unresolved.push({ index, row, reason });
-    else candidates.push({ index, row, allocations });
+    if (reason) {
+      unresolved.push({ index, row, reason });
+    } else {
+      for (const allocation of allocations) {
+        getGroup(allocation.shippingDate, row.plantingRef, row.field).assigned += allocation.bins;
+      }
+    }
   });
 
-  const totals = new Map();
-  for (const item of candidates) {
-    for (const allocation of item.allocations) {
-      const key = shippingGroupKey(allocation.shippingDate, item.row.plantingRef);
-      totals.set(key, (totals.get(key) || 0) + allocation.bins);
-    }
-  }
-  for (const item of candidates) {
-    const overallocated = item.allocations.some(allocation => {
-      const key = shippingGroupKey(allocation.shippingDate, item.row.plantingRef);
-      return totals.get(key) > groups.get(key).harvested + EPSILON;
-    });
-    if (overallocated) {
-      unresolved.push({ index: item.index, row: item.row, reason: "対応基数が収穫基数を超えています" });
-      continue;
-    }
-    for (const allocation of item.allocations) {
-      const key = shippingGroupKey(allocation.shippingDate, item.row.plantingRef);
-      groups.get(key).assigned += allocation.bins;
-    }
-  }
+  const issues = [...groups.values()]
+    .filter(group => group.assigned > group.harvested + EPSILON)
+    .map(group => ({
+      ...group,
+      reason: group.harvestCount ? "出荷基数が収穫基数を超えています" : "対応する収穫記録がありません"
+    }));
   const blockedRefs = new Set(unresolved.map(item => item.row.plantingRef));
-  return { groups, unresolved, blockedRefs };
+  return { groups, issues, unresolved, blockedRefs };
 }

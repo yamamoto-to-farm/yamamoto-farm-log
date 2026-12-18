@@ -19,7 +19,7 @@ function harness(weights) {
   const alerts = [];
   const previewChildren = [];
   const elements = {
-    shippingDate: { value: "2026-11-13" },
+    shippingDate: { value: "2026-11-13", addEventListener() {} },
     notes: { value: "" },
     weights: { value: weights },
     shippingSummary: { textContent: "" },
@@ -69,8 +69,8 @@ function harness(weights) {
   vm.runInContext(source, context);
   vm.runInContext(`
     unshippedByKey = new Map([
-      ["2026-11-13_ref1", { key: "2026-11-13_ref1", field: "西七根", plantingRef: "ref1", remainBins: 3 }],
-      ["2026-11-13_ref2", { key: "2026-11-13_ref2", field: "三角畑", plantingRef: "ref2", remainBins: 1 }]
+      ["2026-11-13_ref1", { key: "2026-11-13_ref1", shippingDate: "2026-11-13", field: "西七根", plantingRef: "ref1", remainBins: 3 }],
+      ["2026-11-13_ref2", { key: "2026-11-13_ref2", shippingDate: "2026-11-13", field: "三角畑", plantingRef: "ref2", remainBins: 1 }]
     ]);
     checkedOrder = ["2026-11-13_ref1", "2026-11-13_ref2"];
   `, context);
@@ -201,12 +201,16 @@ test("latest CSV is requested from the S3 origin and invalid dates are rejected"
 
 test("initial read failure clears selections and disables saving", async () => {
   const { context, elements } = harness("400");
+  let dateChange;
+  elements.shippingDate.addEventListener = (name, handler) => { if (name === "change") dateChange = handler; };
   elements.weights.addEventListener = () => {};
   elements.unshippedArea = { textContent: "" };
   context.todayLocalYmd = () => "2026-11-13";
   context.fetch = async () => ({ ok: false, status: 403 });
   context.initShippingPage();
   await new Promise(resolve => setImmediate(resolve));
+  elements.shippingDate.value = "2026-11-14";
+  dateChange();
   assert.match(elements.unshippedArea.textContent, /読み込めませんでした/);
   assert.equal(elements.saveShippingButton.disabled, true);
 });
@@ -263,31 +267,69 @@ test("saving uses the confirmed selections and retains existing extra-column val
   assert.equal(timestampRows.length, 2);
 });
 
-test("new shipment saves the original harvest date even when the shipment date changes", async () => {
+test("shipment date must match the selected harvest application date", async () => {
   const { context, elements } = harness("400\n600");
-  let savedRows;
+  const alerts = [];
+  let confirmations = 0;
+  let saves = 0;
   elements.shippingDate.value = "2026-11-14";
-  context.confirmSaveBeforeSubmit = async () => true;
+  context.alert = message => alerts.push(message);
+  context.confirmSaveBeforeSubmit = async () => { confirmations++; return true; };
+  context.replaceWeightSnapshot = async () => { saves++; };
+  await context.saveShipping();
+  assert.equal(confirmations, 0);
+  assert.equal(saves, 0);
+  assert.match(alerts[0], /出荷申請日と出荷日が一致しません/);
+});
+
+test("a shipment date changed after confirmation stops saving", async () => {
+  const { context, elements } = harness("400\n600");
+  let completion;
+  context.confirmSaveBeforeSubmit = async () => {
+    elements.shippingDate.value = "2026-11-14";
+    return true;
+  };
   context.showSaveModal = () => {};
-  context.updateSaveModal = () => {};
+  context.completeSaveModal = message => { completion = message; };
+  context.replaceWeightSnapshot = async () => assert.fail("must not save");
+  await context.saveShipping();
+  assert.match(completion, /出荷日が変更されました/);
+});
+
+test("unweighed selection follows the shipping date without blocking a lot's other dates", async () => {
+  const { context, elements } = harness("400");
+  let dateChange;
+  elements.shippingDate.addEventListener = (name, handler) => { if (name === "change") dateChange = handler; };
+  elements.weights.addEventListener = () => {};
+  const makeNode = () => ({
+    children: [], dataset: {}, textContent: "",
+    appendChild(child) { this.children.push(child); },
+    append(...children) { this.children.push(...children); },
+    addEventListener() {}
+  });
+  elements.unshippedArea = makeNode();
+  Object.defineProperty(elements.unshippedArea, "innerHTML", {
+    set() { this.children = []; this.textContent = ""; }
+  });
+  elements.unresolvedArea = { hidden: false, textContent: "" };
+  context.document.createElement = makeNode;
+  context.document.createTextNode = text => ({ textContent: text });
+  context.document.querySelectorAll = () => [];
+  context.todayLocalYmd = () => "2026-11-13";
   context.fetch = async url => ({
     ok: true,
     text: async () => url.includes("/harvest/")
-      ? "shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3\n2026-11-13,ref2,三角畑,1"
-      : "shippingDate,plantingRef,field,bins,totalWeight"
+      ? "shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3\n2026-11-14,ref1,西七根,2"
+      : "shippingDate,plantingRef,field,bins,totalWeight\n2026-11-13,ref1,西七根,1,100"
   });
-  context.Papa.unparse = rows => { savedRows = rows; return "csv"; };
-  context.replaceWeightSnapshot = async () => {};
-  context.saveTimestampRows = async () => {};
-  context.enqueueSummaryUpdate = () => {};
-  await context.saveShipping();
-  assert.equal(savedRows[0].shippingDate, "2026-11-14");
-  assert.deepEqual(JSON.parse(savedRows[0].harvestAllocations), [{ shippingDate: "2026-11-13", bins: 3 }]);
-  const result = context.reconcileShipping([
-    { shippingDate: "2026-11-13", plantingRef: "ref1", field: "西七根", amount: "3" }
-  ], [savedRows[0]]);
-  assert.equal(result.groups.get("2026-11-13_ref1").assigned, 3);
-  assert.equal(result.unresolved.length, 0);
+  context.initShippingPage();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(elements.unresolvedArea.hidden, true);
+  assert.match(elements.unshippedArea.children[0].children[0].children[1].textContent, /2026-11-13.*未計量 2 基/);
+  elements.shippingDate.value = "2026-11-14";
+  dateChange();
+  assert.match(elements.unshippedArea.children[0].children[0].children[1].textContent, /2026-11-14.*未計量 2 基/);
+  assert.equal(elements.saveShippingButton.disabled, true);
 });
 
 test("a concurrent weight edit stops the save without clearing the input", async () => {
