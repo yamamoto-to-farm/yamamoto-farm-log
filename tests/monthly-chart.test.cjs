@@ -54,6 +54,12 @@ test("monthly tables start collapsed while both charts remain outside the disclo
   }
 });
 
+test("settlement details start collapsed and the review count remains outside", () => {
+  const html = readFileSync(join(root, "sales", "index.html"), "utf8");
+  assert.match(html, /<details id="items-details"[^>]*>[\s\S]*?<tbody id="items"><\/tbody>[\s\S]*?<\/details>/);
+  assert.ok(html.indexOf('id="summary"') < html.indexOf('<details id="items-details"'));
+});
+
 test("sales chart shows monthly bars, quantity line and product-specific details", async () => {
   const { context, trends, element } = await setup();
   vm.runInContext(`renderTrends([
@@ -71,13 +77,13 @@ test("sales chart shows monthly bars, quantity line and product-specific details
   assert.equal(bars.children.length, 6);
   assert.equal(points.children.length, 5);
   assert.equal(lines.children.length, 1);
-  assert.equal(points.children[1].attributes.cy, 60);
-  assert.equal(points.children[0].attributes.cy, 107.5);
+  assert.equal(points.children[1].attributes.cy, 25);
+  assert.equal(points.children[0].attributes.cy, 72.5);
   assert.equal(bars.children[0].attributes.height, 71.25);
   assert.equal(lines.children[0].attributes.x1, points.children[0].attributes.cx);
   assert.equal(lines.children[0].attributes.x2, points.children[1].attributes.cx);
-  assert.ok(svg.children.some(child => child.textContent === "平均単価 50円"));
-  assert.ok(svg.children.some(child => child.textContent === "単価は品名別"));
+  assert.ok(!svg.children.some(child => child.textContent === "平均単価 50円"));
+  assert.ok(!svg.children.some(child => child.textContent === "1,500円"));
   targets.children[2].onmouseenter();
   assert.match(element("sales-chart-detail").textContent, /2027-01.*販売額：3,500円.*A：数量 60.*平均単価 50円.*B：数量 5.*平均単価 100円/);
   targets.children[0].onfocus();

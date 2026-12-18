@@ -83,7 +83,7 @@ function renderTrends(monthly) {
   const area = el("trends");
   const detail = el("sales-chart-detail");
   area.replaceChildren();
-  detail.textContent = "棒・点にマウスを合わせるかフォーカスすると、販売額・数量・平均単価を表示します。";
+  detail.textContent = "グラフの月にマウスを合わせるか、タップまたはフォーカスすると、販売額・数量・平均単価を表示します。";
   if (!rows.length) {
     area.textContent = "対象期間に取得済みの明細はありません。";
     return;
@@ -92,7 +92,7 @@ function renderTrends(monthly) {
   const singleProducts = rows.filter(row => row.products.length === 1);
   const quantities = chartScale(singleProducts.map(row => ({ categories: { value: row.products[0].quantity } })));
   const width = Math.max(420, area.clientWidth || 0, rows.length * 150 + 160);
-  const left = 80, right = width - 80, top = 60, bottom = 250;
+  const left = 80, right = width - 80, top = 25, bottom = 215;
   const slot = (right - left) / rows.length;
   const x = index => left + (index + 0.5) * slot;
   const yMoney = value => bottom - value / money.maximum * (bottom - top);
@@ -103,7 +103,7 @@ function renderTrends(monthly) {
     if (text !== undefined) element.textContent = text;
     return element;
   };
-  const svg = svgNode("svg", { viewBox: `0 0 ${width} 285`, width, height: 285,
+  const svg = svgNode("svg", { viewBox: `0 0 ${width} 250`, width, height: 250,
     class: "sales-chart-svg", role: "group", "aria-label": "月別販売額と精算数量",
     "aria-describedby": "sales-chart-detail" });
   for (const tick of money.ticks) {
@@ -121,12 +121,9 @@ function renderTrends(monthly) {
   let previous = null;
   for (const [index, row] of rows.entries()) {
     const product = row.products.length === 1 ? row.products[0] : null;
-    const average = product ? `平均単価 ${format(product.amount / product.quantity)}円` : "単価は品名別";
     const description = `${row.month} ／ 販売額：${format(row.total)}円 ／ ` + row.products.map(item =>
       `${item.product}：数量 ${format(item.quantity)} ／ 平均単価 ${format(item.amount / item.quantity)}円`).join(" ／ ");
-    svg.append(svgNode("text", { x: x(index), y: 18, "text-anchor": "middle", class: "sales-chart-label" }, `${format(row.total)}円`),
-      svgNode("text", { x: x(index), y: 37, "text-anchor": "middle", class: "sales-chart-label" }, average),
-      svgNode("text", { x: x(index), y: 273, "text-anchor": "middle", class: "sales-chart-label" }, row.month));
+    svg.append(svgNode("text", { x: x(index), y: 238, "text-anchor": "middle", class: "sales-chart-label" }, row.month));
     bars.append(svgNode("rect", { x: x(index) - Math.min(28, slot / 3), y: yMoney(row.total),
       width: Math.min(56, slot * 2 / 3), height: bottom - yMoney(row.total), class: "sales-chart-bar" }));
     if (product) {

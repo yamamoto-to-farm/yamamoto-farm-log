@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="/common/css/main.css?v=1">
   <link rel="stylesheet" href="/finance/finance.css?v=20261218-chart-1">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
-  <link rel="stylesheet" href="./sales.css?v=20261218-chart-2">
+  <link rel="stylesheet" href="./sales.css?v=20261218-chart-3">
 </head>
 <body class="recent-page recent-page--wide">
   <main id="page-area" class="page-container" hidden>
@@ -62,14 +62,16 @@
         </div>
       </section>
       <section class="card">
-        <h2>精算明細</h2>
-        <div class="sales-items">
-          <table class="sales-items-table"><thead><tr><th scope="col">出荷日</th><th scope="col">品名</th><th scope="col">数量</th><th scope="col">単価</th><th scope="col">販売額（税抜）</th><th scope="col">出荷記録・確認理由</th><th scope="col">通知書日・番号</th></tr></thead><tbody id="items"></tbody></table>
-        </div>
+        <details id="items-details" class="finance-record-panel">
+          <summary><h2>精算明細</h2></summary>
+          <div class="sales-items" tabindex="0" role="region" aria-label="精算明細">
+            <table class="sales-items-table"><thead><tr><th scope="col">出荷日</th><th scope="col">品名</th><th scope="col">数量</th><th scope="col">単価</th><th scope="col">販売額（税抜）</th><th scope="col">出荷記録・確認理由</th><th scope="col">通知書日・番号</th></tr></thead><tbody id="items"></tbody></table>
+          </div>
+        </details>
       </section>
     </div>
   </main>
-  <script type="module" src="./sales.js?v=20261218-chart-2"></script>
+  <script type="module" src="./sales.js?v=20261218-chart-3"></script>
   <script src="/common/sw-register.js?v=20260713-1"></script>
 </body>
 </html>
