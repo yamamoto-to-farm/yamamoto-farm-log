@@ -22,37 +22,74 @@ function createNode(tag) {
 
 async function setup() {
   const { chartScale, formatYen } = await import(pathToFileURL(join(root, "finance", "finance-logic.js")).href);
-  const trends = createNode("div");
+  const nodes = new Map();
+  const element = id => {
+    if (!nodes.has(id)) nodes.set(id, createNode("div"));
+    return nodes.get(id);
+  };
+  const trends = element("trends");
   const context = vm.createContext({
     chartScale, formatYen, Intl, URLSearchParams,
     document: {
       createElement: createNode,
       createElementNS: (_, tag) => createNode(tag),
-      getElementById: () => trends,
+      getElementById: element,
     },
     window: { addEventListener() {} },
   });
   vm.runInContext(source(["finance", "monthly-chart.js"]), context);
   vm.runInContext(source(["sales", "sales.js"]), context);
-  return { context, trends };
+  return { context, trends, element };
 }
 
-test("sales chart groups each month and shows the weighted unit price only for one product", async () => {
-  const { context, trends } = await setup();
+test("monthly tables start collapsed while both charts remain outside the disclosure", () => {
+  for (const [path, chartId, detailsId, bodyId] of [
+    [["sales", "index.html"], "trends", "monthly-details", "monthly"],
+    [["finance", "index.html"], "supplier-chart", "supplier-monthly-details", "supplier-monthly"],
+  ]) {
+    const html = readFileSync(join(root, ...path), "utf8");
+    const details = new RegExp(`<details id="${detailsId}">[\\s\\S]*?<tbody id="${bodyId}"></tbody>[\\s\\S]*?</details>`);
+    assert.match(html, details);
+    assert.ok(html.indexOf(`id="${chartId}"`) < html.indexOf(`<details id="${detailsId}">`));
+  }
+});
+
+test("sales chart shows monthly bars, quantity line and product-specific details", async () => {
+  const { context, trends, element } = await setup();
   vm.runInContext(`renderTrends([
     { month: "2026-11", product: "A", amount: 1500, quantity: 30 },
     { month: "2026-12", product: "A", amount: 2000, quantity: 40 },
-    { month: "2026-12", product: "B", amount: 500, quantity: 5 }
+    { month: "2027-01", product: "A", amount: 3000, quantity: 60 },
+    { month: "2027-01", product: "B", amount: 500, quantity: 5 },
+    { month: "2027-02", product: "A", amount: 1000, quantity: 20 },
+    { month: "2027-04", product: "A", amount: 500, quantity: 10 },
+    { month: "2027-05", product: "B", amount: 700, quantity: 7 }
   ])`, context);
-  const columns = trends.children[1].children[1].children;
-  assert.equal(columns.length, 2);
-  assert.equal(columns[0].children[0].children[0].textContent, "1,500円");
-  assert.equal(columns[0].children[0].children[1].textContent, "平均単価 50円");
-  assert.equal(columns[1].children[0].children[0].textContent, "2,500円");
-  assert.equal(columns[1].children[0].children[1].textContent, "単価は品名別を参照");
-  assert.ok(Math.abs(parseFloat(columns[1].children[1].children[0].style.height) - 2500 / 3000 * 100) < 1e-10);
+  const svg = trends.children[0];
+  const groups = svg.children.filter(child => child.tag === "g");
+  const [bars, lines, points, targets] = groups;
+  assert.equal(bars.children.length, 6);
+  assert.equal(points.children.length, 5);
+  assert.equal(lines.children.length, 1);
+  assert.equal(points.children[1].attributes.cy, 60);
+  assert.equal(points.children[0].attributes.cy, 107.5);
+  assert.equal(bars.children[0].attributes.height, 71.25);
+  assert.equal(lines.children[0].attributes.x1, points.children[0].attributes.cx);
+  assert.equal(lines.children[0].attributes.x2, points.children[1].attributes.cx);
+  assert.ok(svg.children.some(child => child.textContent === "平均単価 50円"));
+  assert.ok(svg.children.some(child => child.textContent === "単価は品名別"));
+  targets.children[2].onmouseenter();
+  assert.match(element("sales-chart-detail").textContent, /2027-01.*販売額：3,500円.*A：数量 60.*平均単価 50円.*B：数量 5.*平均単価 100円/);
+  targets.children[0].onfocus();
+  assert.match(element("sales-chart-detail").textContent, /2026-11.*数量 30.*平均単価 50円/);
+  targets.children[1].onclick();
+  assert.match(element("sales-chart-detail").textContent, /2026-12/);
+  let prevented = false;
+  targets.children[0].onkeydown({ key: "Enter", preventDefault() { prevented = true; } });
+  assert.equal(prevented, true);
+  assert.match(element("sales-chart-detail").textContent, /2026-11/);
   vm.runInContext("renderTrends([])", context);
-  assert.match(trends.children[0].textContent, /対象の明細がありません/);
+  assert.match(trends.textContent, /対象期間に取得済みの明細はありません/);
 });
 
 test("monthly expense chart retains totals and does not draw misleading negative stacks", async () => {

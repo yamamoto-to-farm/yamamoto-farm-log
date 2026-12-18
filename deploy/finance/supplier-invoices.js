@@ -331,7 +331,7 @@ export function initSuppliers(api, onLoaded) {
       legend.append(label);
     }
     el("supplier-chart-note").textContent = months.some(month => Object.values(month.categories).some(amount => amount < 0))
-      ? "分類別合計がマイナスの月は棒を表示しません。金額は下の表をご確認ください。" : "";
+      ? "分類別合計がマイナスの月は棒を表示しません。金額は下の表を開いてご確認ください。" : "";
     renderMonthlyChart(el("supplier-chart"), months, chartCategories, {
       onSelect: month => {
         el("supplier-from").value = el("supplier-to").value = month;

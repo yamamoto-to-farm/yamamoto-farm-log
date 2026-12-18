@@ -1,5 +1,11 @@
-#trends .finance-segment { background: #398651; }
-#trends .finance-column { flex-basis: 145px; }
+.sales-chart-svg { display: block; }
+.sales-chart-grid { stroke: #dce4e8; stroke-width: 1; }
+.sales-chart-label { fill: #465774; font-size: 12px; }
+.sales-chart-bar { fill: #398651; }
+.sales-chart-line { stroke: #9360b2; stroke-width: 3; pointer-events: none; }
+.sales-chart-point { fill: #9360b2; stroke: white; stroke-width: 2; pointer-events: none; }
+.sales-chart-target { fill: transparent; cursor: pointer; }
+.sales-chart-target:hover, .sales-chart-target:focus { fill: #3279af1a; outline: none; stroke: #3279af; stroke-width: 2; }
 .sales-detail { background: #f7faf8; }
 .sales-detail table { width: 100%; }
 .sales-detail td { min-width: 90px; }

@@ -8,7 +8,7 @@ import {
   annualCategoryTotals, annualComparison, nextForecast, periodPreset, needsReview, sortItems, unclassifiedGroups, uploadOutcome,
 } from "./finance-logic.js?v=20261107-dashboard-1";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
-import { initSuppliers, originalControl, displayQuantity } from "./supplier-invoices.js?v=20261218-chart-1";
+import { initSuppliers, originalControl, displayQuantity } from "./supplier-invoices.js?v=20261218-chart-2";
 import { renderAnnualDonut } from "./monthly-chart.js?v=20261218-1";
 
 const el = id => document.getElementById(id);

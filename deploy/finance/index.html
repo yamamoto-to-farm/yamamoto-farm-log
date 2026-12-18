@@ -187,9 +187,12 @@
         <p class="finance-note">月の棒を押すと、その月の請求明細を表示します。</p>
         <p id="supplier-chart-note" class="finance-note"></p>
         <div id="supplier-chart" class="finance-chart" role="group" aria-label="月別請求明細グラフ"></div>
-        <div class="finance-scroll" tabindex="0" role="region" aria-label="月別請求明細集計">
-          <table><thead><tr><th>発行月</th><th>明細額</th><th>分類別</th></tr></thead><tbody id="supplier-monthly"></tbody></table>
-        </div>
+        <details id="supplier-monthly-details">
+          <summary>月別請求明細の集計表</summary>
+          <div class="finance-scroll" tabindex="0" role="region" aria-label="月別請求明細集計">
+            <table><thead><tr><th>発行月</th><th>明細額</th><th>分類別</th></tr></thead><tbody id="supplier-monthly"></tbody></table>
+          </div>
+        </details>
       </section>
       <section class="card">
         <h2>年間の分類割合・前年比較</h2>
@@ -264,6 +267,6 @@
       <p role="status" id="supplier-status"></p>
     </details>
   </template>
-  <script type="module" src="./finance.js?v=20261218-chart-1"></script>
+  <script type="module" src="./finance.js?v=20261218-chart-2"></script>
 </body>
 </html>
