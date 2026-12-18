@@ -1,7 +1,7 @@
 import { loadCSV, normalizeKeys } from "/common/csv.js?v=20260821-quote-fix";
 import { printInline } from "/common/utils.js?v=20261210-3";
 import { calcAreaTanFromPlantingRow } from "/performance/kpi-utils.js?v=20261001-1";
-import { showPlantingDetailModal, showPlantingOutlookModal } from "/common/planting-detail.js?v=20261210-outlook-3";
+import { showPlantingDetailModal, showPlantingOutlookModal } from "/common/planting-detail.js?v=20261218-history-1";
 import { OUTLOOK_STATUSES, escapeOutlookHtml as escape, ensureOutlookStyles, loadPlantingOutlooks,
   remainingForMonth, selectMonthlyPlantings } from "/common/planting-outlook.js?v=20261210-3";
 

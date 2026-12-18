@@ -1,11 +1,12 @@
 // ===============================
 // import
 // ===============================
-import { saveLog } from "../common/save/index.js";
+import { readWeightSnapshot, replaceWeightSnapshot } from "../common/save/weight.js?v=20261218-1";
 import { getMachineParam } from "../common/utils.js";
 import { saveTimestampRows } from "/common/timestamp.js?v=1";
-import { parseCsvText } from "../common/csv.js?v=20260820";
 import { todayLocalYmd } from "../common/date-utils.js";
+import { reconcileShipping } from "../common/shipping-reconciliation.js?v=20261218-1";
+import { parseStrictCsv, loadStrictCsv } from "../common/strict-csv.js?v=20261218-1";
 
 // ★ サマリー自動更新
 import { enqueueSummaryUpdate } from "../common/summary.js";
@@ -36,7 +37,13 @@ export function initShippingPage() {
   document.getElementById("shippingDate").value = today;
 
   document.getElementById("weights").addEventListener("input", refreshShippingSummary);
-  loadUnshipped();
+  loadUnshipped().catch(error => {
+    console.error("[shipping] 未計量一覧の取得に失敗しました:", error);
+    unshippedByKey.clear();
+    checkedOrder = [];
+    document.getElementById("unshippedArea").textContent = `記録を読み込めませんでした。再読み込みしてください。${error.message}`;
+    refreshShippingSummary();
+  });
 }
 
 
@@ -46,15 +53,37 @@ export function initShippingPage() {
 async function loadCSV(url) {
   log("loadCSV", url);
 
-  try {
-    const res = await fetch(url + "?ts=" + Date.now());
-    const text = await res.text();
-    return parseCsvText(text);
-
-  } catch (e) {
-    console.error("[loadCSV] 例外:", e);
-    return [];
+  const required = url.includes("/harvest/")
+    ? ["shippingDate", "plantingRef", "field", "amount"]
+    : ["shippingDate", "plantingRef", "field", "bins", "totalWeight"];
+  let parsed, revision;
+  if (url === "/logs/weight/all.csv") {
+    const snapshot = await readWeightSnapshot();
+    parsed = parseStrictCsv(snapshot.content, required);
+    revision = snapshot.revision;
+  } else {
+    parsed = await loadStrictCsv(url, required);
   }
+  const { rows, columns } = parsed;
+  const isHarvest = url.includes("/harvest/");
+  if (rows.some(row => {
+    const quantity = isHarvest ? row.amount : row.bins;
+    const value = Number(quantity);
+    const weight = Number(row.totalWeight);
+    return !isValidDate(row.shippingDate) || !String(row.plantingRef ?? "").trim() || !String(row.field ?? "").trim() ||
+      !String(quantity ?? "").trim() || !Number.isFinite(value) || (isHarvest ? value < 0 : value <= 0) ||
+      (!isHarvest && (!String(row.totalWeight ?? "").trim() || !Number.isFinite(weight) || weight < 0));
+  })) {
+    throw new Error("記録ファイルに日付・圃場・定植ID・基数・重量の不備があります。");
+  }
+  return { rows, columns, revision };
+}
+
+function isValidDate(value) {
+  const text = String(value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return false;
+  const date = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === text;
 }
 
 
@@ -62,42 +91,15 @@ async function loadCSV(url) {
 // 未計量の収穫
 // ===============================
 async function loadUnshipped() {
-  const harvest = await loadCSV("../logs/harvest/all.csv");
-  const weight = await loadCSV("../logs/weight/all.csv");
-
-  const harvestMap = {};
-  harvest.forEach(row => {
-    const key = row.shippingDate + "_" + row.plantingRef;
-    const bins = Number(row.amount) || 0;
-    const field = row.field;
-
-    if (!harvestMap[key]) harvestMap[key] = { field, bins: 0 };
-    harvestMap[key].bins += bins;
-  });
-
-  const weightMap = {};
-  weight.forEach(row => {
-    const key = row.shippingDate + "_" + row.plantingRef;
-    const bins = Number(row.bins) || 0;
-    weightMap[key] = (weightMap[key] || 0) + bins;
-  });
-
-  const unshipped = [];
-  Object.keys(harvestMap).forEach(key => {
-    const harvested = harvestMap[key].bins;
-    const shipped = weightMap[key] || 0;
-    const remain = harvested - shipped;
-
-    if (remain > 0) {
-      unshipped.push({
-        key,
-        shippingDate: key.split("_")[0],
-        plantingRef: key.split("_")[1],
-        field: harvestMap[key].field,
-        remainBins: remain
-      });
-    }
-  });
+  const [harvestFile, weightFile] = await Promise.all([
+    loadCSV("/logs/harvest/all.csv"),
+    loadCSV("/logs/weight/all.csv")
+  ]);
+  const reconciliation = reconcileShipping(harvestFile.rows, weightFile.rows);
+  renderUnresolved(reconciliation, weightFile);
+  const unshipped = [...reconciliation.groups.values()]
+    .filter(group => !reconciliation.blockedRefs.has(group.plantingRef) && group.harvested - group.assigned > 0.000001)
+    .map(group => ({ ...group, remainBins: group.harvested - group.assigned }));
 
   const area = document.getElementById("unshippedArea");
   area.innerHTML = "";
@@ -107,24 +109,110 @@ async function loadUnshipped() {
   unshipped.forEach(u => {
     const div = document.createElement("div");
     div.className = "card";
-
-    div.innerHTML = `
-      <label>
-        <input type="checkbox" class="refCheck" value="${u.key}">
-        ${u.shippingDate} / ${u.field} / ${u.plantingRef}
-        （未計量 ${u.remainBins} 基）
-      </label>
-      <span class="order-label" data-key="${u.key}">順番：－</span>
-    `;
-
-    const cb = div.querySelector(".refCheck");
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.className = "refCheck";
+    cb.value = u.key;
+    cb.checked = checkedOrder.includes(u.key);
     cb.addEventListener("change", () => onCheckChange(u.key, cb.checked));
-
+    label.append(cb, document.createTextNode(` ${u.shippingDate} / ${u.field} / ${u.plantingRef}（未計量 ${u.remainBins} 基）`));
+    const orderLabel = document.createElement("span");
+    orderLabel.className = "order-label";
+    orderLabel.dataset.key = u.key;
+    orderLabel.textContent = "順番：－";
+    div.append(label, orderLabel);
     area.appendChild(div);
   });
   refreshShippingSummary();
+  updateOrderLabels();
 }
 
+function renderUnresolved(reconciliation, weightFile) {
+  const area = document.getElementById("unresolvedArea");
+  area.replaceChildren();
+  if (!reconciliation.unresolved.length) {
+    area.textContent = "対応付けが必要な出荷記録はありません。";
+    return;
+  }
+  const heading = document.createElement("strong");
+  heading.textContent = `要確認：${reconciliation.unresolved.length}件`;
+  area.appendChild(heading);
+  const description = document.createElement("p");
+  description.textContent = "元の収穫日が不明なロットは、誤った二重計量を防ぐため選択できません。記録を確認し、出荷基数を収穫予定日ごとに入力してください。";
+  area.appendChild(description);
+  for (const problem of reconciliation.unresolved) {
+    const section = document.createElement("details");
+    const label = document.createElement("summary");
+    label.textContent = `出荷 ${problem.row.shippingDate} / ${problem.row.field} / ${problem.row.plantingRef} / ${problem.row.bins}基 / ${problem.row.totalWeight}kg：${problem.reason}`;
+    section.appendChild(label);
+    const groups = [...reconciliation.groups.values()].filter(group => group.plantingRef === problem.row.plantingRef);
+    if (!groups.length) {
+      const missing = document.createElement("p");
+      missing.textContent = "この定植IDに対応する収穫記録がありません。収穫・出荷記録の定植IDを確認してください。";
+      section.appendChild(missing);
+    }
+    const inputs = groups.map(group => {
+      const wrapper = document.createElement("label");
+      wrapper.textContent = `収穫予定 ${group.shippingDate}（収穫 ${formatShippingNumber(group.harvested)}基、確定済み ${formatShippingNumber(group.assigned)}基） `;
+      const input = document.createElement("input");
+      input.type = "number";
+      input.min = "0";
+      input.step = "any";
+      input.placeholder = "対応基数";
+      wrapper.appendChild(input);
+      section.appendChild(wrapper);
+      return { group, input };
+    });
+    const status = document.createElement("p");
+    status.setAttribute("role", "status");
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-btn";
+    button.textContent = "対応付けを保存";
+    button.disabled = !inputs.length;
+    button.addEventListener("click", async () => {
+      const allocations = inputs
+        .filter(item => item.input.value.trim() !== "" && Number(item.input.value) !== 0)
+        .map(item => ({ shippingDate: item.group.shippingDate, bins: Number(item.input.value) }));
+      button.disabled = true;
+      try {
+        const latestHarvest = await loadCSV("/logs/harvest/all.csv");
+        const before = [...reconciliation.groups.values()].filter(group => group.plantingRef === problem.row.plantingRef)
+          .map(group => [group.key, group.harvested]).sort();
+        const after = [...reconcileShipping(latestHarvest.rows, weightFile.rows).groups.values()]
+          .filter(group => group.plantingRef === problem.row.plantingRef)
+          .map(group => [group.key, group.harvested]).sort();
+        if (JSON.stringify(before) !== JSON.stringify(after)) throw new Error("収穫記録が変更されました。入力を控えて再読み込みしてください。");
+        const rows = weightFile.rows.map(row => ({ ...row }));
+        rows[problem.index].harvestAllocations = JSON.stringify(allocations);
+        const checked = reconcileShipping(latestHarvest.rows, rows);
+        if (checked.unresolved.some(item => item.index === problem.index)) {
+          throw new Error("対応先と基数を確認してください。出荷基数と合計が一致し、収穫基数を超えない必要があります。");
+        }
+        const columns = [...new Set([...weightFile.columns, "harvestAllocations"])];
+        await replaceWeightSnapshot(Papa.unparse(rows, { columns }), weightFile.revision);
+        status.textContent = "対応付けを保存しました。一覧を更新します。";
+        try {
+          await loadUnshipped();
+        } catch (error) {
+          console.error("[shipping] 対応付け保存後の再読込に失敗しました:", error);
+          status.textContent = "保存しましたが一覧を更新できません。再読み込みしてください。";
+          unshippedByKey.clear();
+          checkedOrder = [];
+          document.getElementById("unshippedArea").textContent = "一覧を更新できません。再読み込みしてください。";
+          refreshShippingSummary();
+        }
+      } catch (error) {
+        console.error("[shipping] 対応付けを保存できません:", error);
+        status.textContent = `保存できませんでした: ${error.message}`;
+        button.disabled = false;
+      }
+    });
+    section.append(button, status);
+    area.appendChild(section);
+  }
+}
 
 // ===============================
 // チェック順更新
@@ -140,16 +228,9 @@ function onCheckChange(key, checked) {
 }
 
 function updateOrderLabels() {
-  checkedOrder.forEach((key, idx) => {
-    const label = document.querySelector(`.order-label[data-key="${key}"]`);
-    if (label) label.textContent = `順番：${idx + 1}`;
-  });
-
   document.querySelectorAll(".order-label").forEach(label => {
-    const key = label.dataset.key;
-    if (!checkedOrder.includes(key)) {
-      label.textContent = "順番：－";
-    }
+    const index = checkedOrder.indexOf(label.dataset.key);
+    label.textContent = index < 0 ? "順番：－" : `順番：${index + 1}`;
   });
 }
 
@@ -293,31 +374,6 @@ function allocateWeights(targets, weights) {
 
 
 // ===============================
-// 重複チェック
-// ===============================
-async function checkShippingDuplicate(shippingDate, targets) {
-  const weight = await loadCSV("../logs/weight/all.csv");
-
-  for (let t of targets) {
-    const dup = weight.find(w =>
-      w.shippingDate === shippingDate &&
-      w.plantingRef === t.plantingRef &&
-      Number(w.bins) === t.originalRemain
-    );
-
-    if (dup) {
-      return {
-        ok: false,
-        message: `${t.plantingRef} は既に同じ基数で出荷済みです`
-      };
-    }
-  }
-
-  return { ok: true };
-}
-
-
-// ===============================
 // ★ 保存処理（replace 方式 + human 正規化）
 // ===============================
 async function saveShipping() {
@@ -328,6 +384,11 @@ async function saveShipping() {
   // ★ human を完全正規化（クォート除去）
   const rawHuman = window.currentHuman || "";
   const cleanHuman = rawHuman.replace(/"/g, "").trim();
+
+  if (!isValidDate(shippingDate)) {
+    alert("出荷日を入力してください");
+    return;
+  }
 
   if (checkedOrder.length === 0) {
     alert("対象を選択してください");
@@ -373,35 +434,34 @@ async function saveShipping() {
   // ★ 保存モーダル（保存中…）
   showSaveModal("保存中です…");
 
-  const harvest = await loadCSV("../logs/harvest/all.csv");
-  const weight = await loadCSV("../logs/weight/all.csv");
+  let harvest, weight, weightColumns, weightRevision;
+  try {
+    const [harvestFile, weightFile] = await Promise.all([
+      loadCSV("/logs/harvest/all.csv"),
+      loadCSV("/logs/weight/all.csv")
+    ]);
+    harvest = harvestFile.rows;
+    weight = weightFile.rows;
+    weightColumns = weightFile.columns;
+    weightRevision = weightFile.revision;
+  } catch (error) {
+    console.error("[shipping] 保存前の記録取得に失敗しました:", error);
+    completeSaveModal(`記録を確認できないため保存を中止しました。再読み込みしてください。${error.message}`);
+    return;
+  }
 
-  const harvestMap = {};
-  harvest.forEach(row => {
-    const key = row.shippingDate + "_" + row.plantingRef;
-    const bins = Number(row.amount) || 0;
-    const field = row.field;
+  const reconciliation = reconcileShipping(harvest, weight);
 
-    if (!harvestMap[key]) harvestMap[key] = { field, bins: 0 };
-    harvestMap[key].bins += bins;
-  });
-
-  const weightMap = {};
-  weight.forEach(row => {
-    const key = row.shippingDate + "_" + row.plantingRef;
-    const bins = Number(row.bins) || 0;
-    weightMap[key] = (weightMap[key] || 0) + bins;
-  });
-
-  const targets = checkedOrder.map(key => {
-    const harvested = harvestMap[key].bins;
-    const shipped = weightMap[key] || 0;
-    const remain = harvested - shipped;
+  const targets = input.targets.map(({ key }) => {
+    const group = reconciliation.groups.get(key);
+    const remain = group && !reconciliation.blockedRefs.has(group.plantingRef)
+      ? group.harvested - group.assigned : NaN;
 
     return {
       key,
-      plantingRef: key.split("_")[1],
-      field: harvestMap[key].field,
+      plantingRef: group?.plantingRef,
+      shippingDate: group?.shippingDate,
+      field: group?.field,
       originalRemain: remain,
       remainBins: remain,
       assignedBins: 0,
@@ -409,39 +469,39 @@ async function saveShipping() {
     };
   });
 
-  const dup = await checkShippingDuplicate(shippingDate, targets);
-  if (!dup.ok) {
-    alert(dup.message);
+  if (targets.some(t => !unshippedByKey.has(t.key) || !Number.isFinite(t.remainBins) || t.remainBins <= 0 ||
+      Math.abs(t.remainBins - unshippedByKey.get(t.key).remainBins) > 0.000001)) {
+    completeSaveModal("選択後に収穫または出荷記録が変更されました。再読み込みして対象を選び直してください。");
     return;
   }
-
   allocateWeights(targets, weightList);
 
   // ===============================
   // ★ weight/all.csv を replace 保存
   // ===============================
-  let rows = [];
-  if (weight.length > 0) rows = weight;
-
+  const newRows = [];
   targets.forEach(t => {
     if (t.assignedBins <= 0) return;
 
     const shippedBins = t.originalRemain - t.remainBins;
 
-    rows.push({
+    newRows.push({
       shippingDate,
       field: t.field,
       bins: shippedBins,
       totalWeight: t.totalWeight,
       notes: notes.replace(/[\r\n,]/g, " "),
       plantingRef: t.plantingRef,
+      harvestAllocations: JSON.stringify([{ shippingDate: t.shippingDate, bins: shippedBins }]),
       machine,
       human: cleanHuman
     });
   });
 
+  const rows = [...weight, ...newRows];
   const csvText = Papa.unparse(rows, {
-    columns: [
+    columns: [...new Set([
+      ...weightColumns,
       "shippingDate",
       "field",
       "bins",
@@ -449,24 +509,20 @@ async function saveShipping() {
       "notes",
       "plantingRef",
       "machine",
-      "human"
-    ]
+      "human",
+      "harvestAllocations"
+    ])]
   });
 
   try {
-    await saveLog({
-      type: "weight",
-      replaceCsv: csvText,
-      fileName: "all.csv",
-      suppressModal: true
-    });
+    await replaceWeightSnapshot(csvText, weightRevision);
   } catch (e) {
     console.error("[shipping] save failed:", e);
     completeSaveModal(`出荷記録の保存に失敗しました: ${e.message}`);
     return;
   }
 
-  await saveTimestampRows(rows.map(r => ({
+  await saveTimestampRows(newRows.map(r => ({
     date: r.shippingDate,
     folder: "weight",
     workType: "出荷",

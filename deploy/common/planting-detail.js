@@ -72,6 +72,7 @@ export async function getPlantingDetail(plantingRef) {
       <p><b>トレイ種別：</b>${escapeHtml(row.trayType)}</p>
       <p><b>収穫予定(作付け計画)：</b>${escapeHtml(row.harvestPlanYM)}</p>
       <p><b>播種日：</b>${uniqueSeedDates.length ? uniqueSeedDates.map(escapeHtml).join("、") : "未登録"}</p>
+      ${["family", "admin"].includes(window.currentRole) ? `<p><a href="/fields/lot-history.html?ref=${encodeURIComponent(plantingRef)}">播種から出荷までの履歴</a></p>` : ""}
       <p><b>作業者：</b>${escapeHtml(row.worker)}</p>
       <p><b>機械：</b>${escapeHtml(row.machine)}</p>
       <p><b>メモ：</b><br>${escapeHtml(row.notes)}</p>

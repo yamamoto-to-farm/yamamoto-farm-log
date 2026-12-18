@@ -71,12 +71,18 @@ export async function initFieldWorkLogsPage() {
     };
   }
 
-  await renderRows({
-    field,
-    start: startInput?.value || "",
-    end: endInput?.value || "",
-    type: typeInput?.value || "all"
-  });
+  try {
+    await renderRows({
+      field,
+      start: startInput?.value || "",
+      end: endInput?.value || "",
+      type: typeInput?.value || "all"
+    });
+  } catch (error) {
+    console.error("[field-work-logs] 読み込みに失敗しました:", error);
+    document.getElementById("kpi-line").textContent = `作業記録を取得できません: ${error.message}`;
+    document.getElementById("rows").replaceChildren();
+  }
 }
 
 function renderFieldDetailLinks(fieldValue) {
@@ -123,35 +129,9 @@ async function renderRows({ field, start, end, type }) {
   const kpiEl = document.getElementById("kpi-line");
   if (!rowsEl || !kpiEl) return;
 
-  const safeField = safeFieldName(field);
-
-  const [pesticide, fertilizer, intertill, bedmaking, watering, weeding, tillage, fieldMaintenance, handWeeding] = await Promise.all([
-    loadFieldLog("pesticide", safeField),
-    loadFieldLog("fertilizer", safeField),
-    loadFieldLog("intertill", safeField),
-    loadFieldLog("bedmaking", safeField),
-    loadFieldLog("watering", safeField),
-    loadFieldLog("weeding", safeField),
-    loadFieldLog("tillage", safeField),
-    loadFieldLog("field-maintenance", safeField),
-    loadFieldLog("hand-weeding", safeField)
-  ]);
-
-  const allRows = [
-    ...normalizePesticideRows(pesticide),
-    ...normalizeFertilizerRows(fertilizer),
-    ...normalizeIntertillRows(intertill),
-    ...normalizeBedmakingRows(bedmaking),
-    ...normalizeWateringRows(watering),
-    ...normalizeWeedingRows(weeding),
-    ...normalizeTillageRows(tillage),
-    ...normalizeFieldMaintenanceRows(fieldMaintenance),
-    ...normalizeHandWeedingRows(handWeeding)
-  ];
-
+  const allRows = await getFieldWorkRows(field, start, end);
   const filtered = allRows
     .filter(r => type === "all" ? true : r.type === type)
-    .filter(r => inDateRange(r.date, start, end))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)));
 
   const countPesticide = filtered.filter(r => r.type === "pesticide").length;
@@ -211,19 +191,44 @@ async function renderRows({ field, start, end, type }) {
   });
 }
 
+export async function getFieldWorkRows(field, start, end) {
+  const safeField = safeFieldName(field);
+  const [pesticide, fertilizer, intertill, bedmaking, watering, weeding, tillage, fieldMaintenance, handWeeding] = await Promise.all([
+    loadFieldLog("pesticide", safeField),
+    loadFieldLog("fertilizer", safeField),
+    loadFieldLog("intertill", safeField),
+    loadFieldLog("bedmaking", safeField),
+    loadFieldLog("watering", safeField),
+    loadFieldLog("weeding", safeField),
+    loadFieldLog("tillage", safeField),
+    loadFieldLog("field-maintenance", safeField),
+    loadFieldLog("hand-weeding", safeField)
+  ]);
+
+  return [
+    ...normalizePesticideRows(pesticide),
+    ...normalizeFertilizerRows(fertilizer),
+    ...normalizeIntertillRows(intertill),
+    ...normalizeBedmakingRows(bedmaking),
+    ...normalizeWateringRows(watering),
+    ...normalizeWeedingRows(weeding),
+    ...normalizeTillageRows(tillage),
+    ...normalizeFieldMaintenanceRows(fieldMaintenance),
+    ...normalizeHandWeedingRows(handWeeding)
+  ].filter(row => inDateRange(row.date, start, end));
+}
+
 async function loadFieldLog(type, safeField) {
   const path = `${CF_BASE}/logs/${type}/${encodeURIComponent(safeField)}.json?ts=${Date.now()}`;
 
-  try {
-    const res = await fetch(path, { cache: "no-store" });
-    if (!res.ok) return { years: {} };
-
-    const data = await res.json();
-    if (!data || typeof data !== "object") return { years: {} };
-    return data;
-  } catch {
-    return { years: {} };
+  const res = await fetch(path, { cache: "no-store" });
+  if (res.status === 404) return { years: {} };
+  if (!res.ok) throw new Error(`${type}（HTTP ${res.status}）`);
+  const data = await res.json();
+  if (!data || typeof data !== "object" || !data.years || typeof data.years !== "object") {
+    throw new Error(`${type} の形式が不正です`);
   }
+  return data;
 }
 
 function normalizePesticideRows(logData) {

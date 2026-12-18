@@ -1,9 +1,9 @@
 // admin/edit-csv/edit-csv.js
 
-import { loadCSV } from "./loader.js";
+import { loadCSV } from "./loader.js?v=20261218-1";
 import { renderCsvTable } from "./table.js";
 import { attachEditor, addRow, deleteRow, getSelectedRowIndex, sortRows } from "./editor.js";
-import { saveCsvFile, restoreCsvFromBackup } from "./saver.js";
+import { saveCsvFile, restoreCsvFromBackup } from "./saver.js?v=20261218-1";
 
 console.log("=== admin/edit-csv/edit-csv.js loaded ===");
 
@@ -142,13 +142,21 @@ refreshCsvFileOptions(csvTypeEl.value);
 
 // CSV 読み込み
 document.getElementById("loadCsvBtn").addEventListener("click", async () => {
-  currentType = csvTypeEl.value;
-  currentFile = csvFileEl.value;
+  const selectedType = csvTypeEl.value;
+  const selectedFile = csvFileEl.value;
 
   console.log("[admin] CSV 読み込み:", currentType, currentFile);
 
   // ★ 正しい呼び出し（URL を渡さない）
-  const rows = await loadCSV(currentType, currentFile);
+  let rows;
+  try {
+    rows = await loadCSV(selectedType, selectedFile);
+  } catch (error) {
+    alert(`CSVを読み込めませんでした: ${error.message}`);
+    return;
+  }
+  currentType = selectedType;
+  currentFile = selectedFile;
   originalRows = cloneRows(rows);
   window._editCsvOriginalRows = cloneRows(rows);
   window._editCsvOriginalType = currentType;
@@ -156,6 +164,10 @@ document.getElementById("loadCsvBtn").addEventListener("click", async () => {
 
   // テーブル描画
   renderCsvTable(rows);
+  if (!rows.length) {
+    currentRows = null;
+    return;
+  }
 
   // 編集ロジックを紐づける
   const table = document.querySelector("#csvTableArea table");

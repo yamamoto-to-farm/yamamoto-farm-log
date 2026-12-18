@@ -1,5 +1,7 @@
 // admin/edit-csv/loader.js
 import { parseCsvText } from "/common/csv.js?v=20260820";
+import { readWeightSnapshot } from "../../common/save/weight.js?v=20261218-1";
+import { parseStrictCsv } from "../../common/strict-csv.js?v=20261218-1";
 
 // ★ キャッシュは使わない（常に最新を取得）
 window._csvCache = {};
@@ -10,6 +12,12 @@ window._csvCache = {};
  * @param {string} csvFile - all.csv など
  */
 export async function loadCSV(csvType, csvFile) {
+  if (csvType === "weight" && csvFile === "all.csv") {
+    const snapshot = await readWeightSnapshot();
+    const data = parseStrictCsv(snapshot.content, ["shippingDate", "field", "bins", "totalWeight", "plantingRef"]);
+    window._editCsvWeightRevision = snapshot.revision;
+    return data.rows;
+  }
   try {
     // ==========================================================
     // ★ すべての CSV を CloudFront 経由で統一
@@ -21,6 +29,7 @@ export async function loadCSV(csvType, csvFile) {
 
     // ★ CloudFront キャッシュ回避（?ts=）
     const res = await fetch(url + "?ts=" + Date.now());
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const text = await res.text();
     const data = parseCsvText(text);
 
@@ -31,6 +40,6 @@ export async function loadCSV(csvType, csvFile) {
 
   } catch (e) {
     console.error("[admin] CSV 読み込み失敗:", e);
-    return [];
+    throw e;
   }
 }

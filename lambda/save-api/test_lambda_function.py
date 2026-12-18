@@ -101,6 +101,30 @@ class SaveApiTests(unittest.TestCase):
         self.assertEqual(self.s3.objects["logs/planting/all.csv"], b"first\nsecond")
         self.assertEqual(self.invoke("POST /append", {"type": "../data", "line": "x"})["statusCode"], 400)
 
+    def test_weight_replacement_rejects_stale_revision_and_unconditional_writes(self):
+        self.s3.objects[app.WEIGHT_KEY] = b"shippingDate,bins\n2026-12-01,1"
+        self.s3.versions[app.WEIGHT_KEY] = 1
+        first = json.loads(self.invoke("POST /append", {"operation": "read-weight"})["body"])
+        self.assertEqual(first["content"], "shippingDate,bins\n2026-12-01,1")
+        body = {"operation": "replace-weight", "revision": first["revision"], "content": "header\nnew"}
+        self.assertEqual(self.invoke("POST /append", body)["statusCode"], 200)
+        self.assertEqual(self.invoke("POST /append", body)["statusCode"], 409)
+        self.assertEqual(self.s3.objects[app.WEIGHT_KEY], b"header\nnew")
+        self.assertEqual(self.invoke("POST /presign", {
+            "key": app.WEIGHT_KEY, "contentType": "application/octet-stream",
+        })["statusCode"], 403)
+        self.assertEqual(self.invoke("POST /append", {"type": "weight", "line": "old"})["statusCode"], 403)
+        self.assertEqual(self.invoke("POST /save-json", {
+            "path": app.WEIGHT_KEY, "content": "{}",
+        })["statusCode"], 403)
+
+    def test_weight_requires_existing_file_and_valid_replacement(self):
+        self.assertEqual(self.invoke("POST /append", {"operation": "read-weight"})["statusCode"], 404)
+        self.assertEqual(self.invoke("POST /append", {
+            "operation": "replace-weight", "revision": "", "content": "header",
+        })["statusCode"], 400)
+        self.assertNotIn(app.WEIGHT_KEY, self.s3.objects)
+
     def outlook_request(self, ref="lot-A", revision=0):
         return {"path": app.OUTLOOK_KEY, "plantingRef": ref, "revision": revision, "outlook": {
             "checkedDate": "2026-01-01", "status": "good", "memo": "crop note",

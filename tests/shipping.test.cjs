@@ -7,6 +7,12 @@ const vm = require("node:vm");
 const source = readFileSync(join(__dirname, "..", "deploy", "shipping", "shipping.js"), "utf8")
   .replace(/^import[\s\S]*?;\r?\n/gm, "")
   .replace(/^export /gm, "");
+const csvSource = readFileSync(join(__dirname, "..", "deploy", "common", "csv.js"), "utf8")
+  .replace(/^export /gm, "");
+const reconciliationSource = readFileSync(join(__dirname, "..", "deploy", "common", "shipping-reconciliation.js"), "utf8")
+  .replace(/^export /gm, "");
+const strictCsvSource = readFileSync(join(__dirname, "..", "deploy", "common", "strict-csv.js"), "utf8")
+  .replace(/^export /gm, "");
 
 function harness(weights) {
   const confirmations = [];
@@ -40,9 +46,26 @@ function harness(weights) {
       confirmations.push(request);
       return false;
     },
-    alert: message => alerts.push(message)
+    alert: message => alerts.push(message),
+    console
   });
+  context.readWeightSnapshot = async () => {
+    const response = await context.fetch("/logs/weight/all.csv");
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return { content: await response.text(), revision: '"revision-1"' };
+  };
 
+  vm.runInContext(csvSource, context);
+  vm.runInContext(reconciliationSource, context);
+  context.Papa = {
+    parse(text, options) {
+      const columns = text.split(/\r?\n/, 1)[0].split(",").map(value => value.replace(/^"|"$/g, ""));
+      return options.header
+        ? { data: context.parseCsvText(text), errors: [] }
+        : { data: [columns], errors: [] };
+    }
+  };
+  vm.runInContext(strictCsvSource, context);
   vm.runInContext(source, context);
   vm.runInContext(`
     unshippedByKey = new Map([
@@ -101,15 +124,14 @@ test("shipping save leaves completion to the summary update", async () => {
   context.showSaveModal = () => {};
   context.updateSaveModal = () => {};
   context.completeSaveModal = message => completions.push(message);
-  context.fetch = async url => ({ text: async () => url.includes("/harvest/") ? "harvest" : "weight" });
-  context.parseCsvText = text => text === "harvest" ? [
-    { shippingDate: "2026-11-13", plantingRef: "ref1", field: "西七根", amount: "3" },
-    { shippingDate: "2026-11-13", plantingRef: "ref2", field: "三角畑", amount: "1" }
-  ] : [];
-  context.Papa = { unparse: () => "csv" };
-  context.saveLog = async payload => {
-    if (!payload.suppressModal) context.completeSaveModal("保存が完了しました");
-  };
+  context.fetch = async url => ({
+    ok: true,
+    text: async () => url.includes("/harvest/")
+      ? 'shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3\n2026-11-13,ref2,三角畑,1'
+      : 'shippingDate,plantingRef,field,bins,totalWeight'
+  });
+  context.Papa.unparse = () => "csv";
+  context.replaceWeightSnapshot = async () => {};
   context.saveTimestampRows = async () => {};
   context.enqueueSummaryUpdate = ref => queued.push(ref);
 
@@ -117,6 +139,207 @@ test("shipping save leaves completion to the summary update", async () => {
 
   assert.deepEqual(queued, ["ref1", "ref2"]);
   assert.deepEqual(completions, []);
+});
+
+test("failed, malformed or missing CSV records stop saving without replacement", async () => {
+  for (const response of [
+    { ok: false, status: 403 },
+    { ok: true, text: async () => "" },
+    { ok: true, text: async () => "unexpected,header\nx,y" },
+  ]) {
+    const { context } = harness("400\n600");
+    const completions = [];
+    let saves = 0;
+    context.confirmSaveBeforeSubmit = async () => true;
+    context.showSaveModal = () => {};
+    context.completeSaveModal = message => completions.push(message);
+    context.fetch = async () => response;
+    context.replaceWeightSnapshot = async () => { saves++; };
+    await context.saveShipping();
+    assert.equal(saves, 0);
+    assert.match(completions[0], /保存を中止/);
+  }
+});
+
+test("network errors and invalid rows stop saving without replacement", async () => {
+  for (const fetch of [
+    async () => { throw new Error("offline"); },
+    async url => ({
+      ok: true,
+      text: async () => url.includes("/harvest/")
+        ? 'shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3'
+        : 'shippingDate,plantingRef,field,bins,totalWeight\n2026-11-13,ref1,西七根,,100'
+    })
+  ]) {
+    const { context } = harness("400\n600");
+    const completions = [];
+    let saves = 0;
+    context.confirmSaveBeforeSubmit = async () => true;
+    context.showSaveModal = () => {};
+    context.completeSaveModal = message => completions.push(message);
+    context.fetch = fetch;
+    context.replaceWeightSnapshot = async () => { saves++; };
+    await context.saveShipping();
+    assert.equal(saves, 0);
+    assert.match(completions[0], /保存を中止/);
+  }
+});
+
+test("latest CSV is requested from the S3 origin and invalid dates are rejected", async () => {
+  const { context } = harness("400");
+  let requested;
+  context.fetch = async url => {
+    requested = url;
+    return {
+      ok: true,
+      text: async () => "shippingDate,plantingRef,field,amount\n2026-02-30,ref1,西七根,1"
+    };
+  };
+  await assert.rejects(context.loadCSV("/logs/harvest/all.csv"), /不備/);
+  assert.match(requested, /^https:\/\/yamamoto-farm-log\.s3\.ap-northeast-1\.amazonaws\.com\/logs\/harvest\/all\.csv\?ts=/);
+});
+
+test("initial read failure clears selections and disables saving", async () => {
+  const { context, elements } = harness("400");
+  elements.weights.addEventListener = () => {};
+  elements.unshippedArea = { textContent: "" };
+  context.todayLocalYmd = () => "2026-11-13";
+  context.fetch = async () => ({ ok: false, status: 403 });
+  context.initShippingPage();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements.unshippedArea.textContent, /読み込めませんでした/);
+  assert.equal(elements.saveShippingButton.disabled, true);
+});
+
+test("replacement retains extra columns even when the previous CSV has no rows", async () => {
+  const { context } = harness("400\n600");
+  let columns;
+  context.confirmSaveBeforeSubmit = async () => true;
+  context.showSaveModal = () => {};
+  context.updateSaveModal = () => {};
+  context.completeSaveModal = () => {};
+  context.fetch = async url => ({
+    ok: true,
+    text: async () => url.includes("/harvest/")
+      ? "shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3\n2026-11-13,ref2,三角畑,1"
+      : "shippingDate,plantingRef,field,bins,totalWeight,extraColumn"
+  });
+  context.Papa.unparse = (rows, options) => { columns = options.columns; return "csv"; };
+  context.replaceWeightSnapshot = async () => {};
+  context.saveTimestampRows = async () => {};
+  context.enqueueSummaryUpdate = () => {};
+
+  await context.saveShipping();
+
+  assert.ok(columns.includes("extraColumn"));
+});
+
+test("saving uses the confirmed selections and retains existing extra-column values", async () => {
+  const { context } = harness("400\n600");
+  let savedRows;
+  let timestampRows;
+  context.confirmSaveBeforeSubmit = async () => {
+    vm.runInContext('checkedOrder = ["2026-11-13_ref2"]', context);
+    return true;
+  };
+  context.showSaveModal = () => {};
+  context.updateSaveModal = () => {};
+  context.completeSaveModal = () => {};
+  context.fetch = async url => ({
+    ok: true,
+    text: async () => url.includes("/harvest/")
+      ? "shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3\n2026-11-13,ref2,三角畑,1"
+      : "shippingDate,plantingRef,field,bins,totalWeight,extraColumn\n2026-11-12,other,畑,1,100,keep"
+  });
+  context.Papa.unparse = rows => { savedRows = rows; return "csv"; };
+  context.replaceWeightSnapshot = async () => {};
+  context.saveTimestampRows = async rows => { timestampRows = rows; };
+  context.enqueueSummaryUpdate = () => {};
+
+  await context.saveShipping();
+
+  assert.equal(savedRows[0].extraColumn, "keep");
+  assert.deepEqual(Array.from(savedRows.slice(1), row => row.plantingRef), ["ref1", "ref2"]);
+  assert.equal(timestampRows.length, 2);
+});
+
+test("new shipment saves the original harvest date even when the shipment date changes", async () => {
+  const { context, elements } = harness("400\n600");
+  let savedRows;
+  elements.shippingDate.value = "2026-11-14";
+  context.confirmSaveBeforeSubmit = async () => true;
+  context.showSaveModal = () => {};
+  context.updateSaveModal = () => {};
+  context.fetch = async url => ({
+    ok: true,
+    text: async () => url.includes("/harvest/")
+      ? "shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3\n2026-11-13,ref2,三角畑,1"
+      : "shippingDate,plantingRef,field,bins,totalWeight"
+  });
+  context.Papa.unparse = rows => { savedRows = rows; return "csv"; };
+  context.replaceWeightSnapshot = async () => {};
+  context.saveTimestampRows = async () => {};
+  context.enqueueSummaryUpdate = () => {};
+  await context.saveShipping();
+  assert.equal(savedRows[0].shippingDate, "2026-11-14");
+  assert.deepEqual(JSON.parse(savedRows[0].harvestAllocations), [{ shippingDate: "2026-11-13", bins: 3 }]);
+  const result = context.reconcileShipping([
+    { shippingDate: "2026-11-13", plantingRef: "ref1", field: "西七根", amount: "3" }
+  ], [savedRows[0]]);
+  assert.equal(result.groups.get("2026-11-13_ref1").assigned, 3);
+  assert.equal(result.unresolved.length, 0);
+});
+
+test("a concurrent weight edit stops the save without clearing the input", async () => {
+  const { context, elements } = harness("400\n600");
+  let completion;
+  let revision;
+  context.confirmSaveBeforeSubmit = async () => true;
+  context.showSaveModal = () => {};
+  context.completeSaveModal = message => { completion = message; };
+  context.fetch = async url => ({
+    ok: true,
+    text: async () => url.includes("/harvest/")
+      ? "shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,3\n2026-11-13,ref2,三角畑,1"
+      : "shippingDate,plantingRef,field,bins,totalWeight"
+  });
+  context.Papa.unparse = () => "csv";
+  context.replaceWeightSnapshot = async (csv, expected) => {
+    revision = expected;
+    throw new Error("別の更新があります");
+  };
+  context.saveTimestampRows = async () => assert.fail("timestamp must not be written");
+  await context.saveShipping();
+  assert.equal(revision, '"revision-1"');
+  assert.match(completion, /別の更新/);
+  assert.equal(elements.weights.value, "400\n600");
+});
+
+test("invalid shipping date prevents confirmation and saving", async () => {
+  const { context, elements, confirmations, alerts } = harness("400");
+  elements.shippingDate.value = "";
+  await context.saveShipping();
+  assert.equal(confirmations.length, 0);
+  assert.match(alerts[0], /出荷日/);
+});
+
+test("a changed selected amount stops saving before replacement", async () => {
+  const { context } = harness("400\n600");
+  const completions = [];
+  let saves = 0;
+  context.confirmSaveBeforeSubmit = async () => true;
+  context.showSaveModal = () => {};
+  context.completeSaveModal = message => completions.push(message);
+  context.fetch = async url => ({
+    ok: true,
+    text: async () => url.includes("/harvest/")
+      ? 'shippingDate,plantingRef,field,amount\n2026-11-13,ref1,西七根,2\n2026-11-13,ref2,三角畑,1'
+      : 'shippingDate,plantingRef,field,bins,totalWeight'
+  });
+  context.replaceWeightSnapshot = async () => { saves++; };
+  await context.saveShipping();
+  assert.equal(saves, 0);
+  assert.match(completions[0], /変更されました/);
 });
 
 test("excess weight entries are identified and prevent saving", async () => {

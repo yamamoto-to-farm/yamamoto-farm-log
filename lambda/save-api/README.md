@@ -37,3 +37,27 @@ contain a usable field log index.
 Validate the SAM template and browser-to-AWS save flows in the target
 environment before switching. Test worker, family and admin accounts, including
 record entry, master editing, diary, plans, summaries and sign-out.
+
+## Weight CSV concurrency
+
+The existing `/append` route also accepts `read-weight` and `replace-weight`
+operations. The former returns the CSV and its S3 ETag; the latter requires
+that ETag and returns HTTP 409 instead of overwriting a newer version. The
+shipping page and CSV editor/backup restore use these operations. The API
+rejects unconditional `/presign`, `/append`, and `/save-json` writes to
+`logs/weight/all.csv`.
+
+Release the Lambda and static files together in a maintenance window: the new
+pages need the updated Lambda, and old pages cannot save weight records after
+the Lambda update. Reload all browsers. A previously issued presigned URL may
+remain usable until its 60-second expiry, so wait at least that long after
+blocking old writes before resuming edits. Block the legacy save endpoints as
+described above; independently authorized S3 writes can still bypass this
+application-level protection. The ETag protects the weight CSV itself, not
+simultaneous changes to a separate harvest CSV.
+
+New weight rows store their source harvest shipping-date allocations in the
+`harvestAllocations` CSV column. Legacy rows with ambiguous source dates are
+shown for manual allocation in the shipping page rather than inferred. A lot
+with an unresolved row is temporarily excluded from new weighing. A backup
+restore can reintroduce legacy rows and require manual confirmation again.

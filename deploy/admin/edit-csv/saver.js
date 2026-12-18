@@ -2,6 +2,8 @@
 import { saveLog } from "../../common/save/index.js";
 import { enqueueSummaryUpdate } from "../../common/summary.js?v=20260921-1";
 import { parseCsvText } from "/common/csv.js?v=20260820";
+import { readWeightSnapshot, replaceWeightSnapshot } from "../../common/save/weight.js?v=20261218-1";
+import { parseStrictCsv } from "../../common/strict-csv.js?v=20261218-1";
 
 // ★ 共通保存モーダル
 import { showSaveModal, updateSaveModal, completeSaveModal } from "../../common/save-modal.js";
@@ -224,26 +226,39 @@ export async function restoreCsvFromBackup(csvType, csvFile) {
   ].join("\n")));
   if (!backupPath) return;
 
-  if (!confirm(`${backupPath}\n\nこのバックアップで logs/${csvType}/${csvFile} を上書き復元します。よろしいですか？`)) return;
-
   try {
+    const snapshot = csvType === "weight" && csvFile === "all.csv" ? await readWeightSnapshot() : null;
+    if (!confirm(`${backupPath}\n\nこのバックアップで logs/${csvType}/${csvFile} を上書き復元します。よろしいですか？`)) return;
     showSaveModal("バックアップを読み込んでいます…");
     const csvText = await fetchBackupCsv(backupPath);
-    const rows = parseCsvText(csvText);
+    const rows = snapshot
+      ? parseStrictCsv(csvText, ["shippingDate", "field", "bins", "totalWeight", "plantingRef"]).rows
+      : parseCsvText(csvText);
     if (!rows.length) throw new Error("バックアップCSVが空です");
 
     updateSaveModal("CSV を復元しています…");
-    await saveLog({
-      type: csvType,
-      replaceCsv: csvText,
-      fileName: csvFile,
-      suppressModal: true
-    });
+    if (snapshot) {
+      await replaceWeightSnapshot(csvText, snapshot.revision);
+      window._editCsvWeightRevision = null;
+    } else {
+      await saveLog({
+        type: csvType,
+        replaceCsv: csvText,
+        fileName: csvFile,
+        suppressModal: true
+      });
+    }
 
-    completeSaveModal("バックアップから復元しました");
+    if (snapshot) {
+      updateSaveModal("復元が完了しました。サマリー更新を待っています…");
+      enqueueSummaryUpdate("*");
+    } else {
+      completeSaveModal("バックアップから復元しました");
+    }
   } catch (e) {
     console.error("restoreCsvFromBackup failed:", e);
-    updateSaveModal(`復元に失敗しました: ${String(e?.message || e)}`);
+    alert(`復元に失敗しました: ${String(e?.message || e)}`);
+    completeSaveModal(`復元に失敗しました: ${String(e?.message || e)}`);
   }
 }
 
@@ -352,15 +367,21 @@ export async function saveCsvFile(csvType, csvFile) {
     });
 
     updateSaveModal("CSV を保存しています…");
-    await saveLog({
-      type: csvType,
-      dateStr: "all",
-      json: null,
-      csv: "",
-      replaceCsv: csvText,
-      fileName: csvFile,
-      suppressModal: true
-    });
+    if (csvType === "weight" && csvFile === "all.csv") {
+      if (!window._editCsvWeightRevision) throw new Error("出荷記録の版がありません。再読み込みしてください。");
+      await replaceWeightSnapshot(csvText, window._editCsvWeightRevision);
+      window._editCsvWeightRevision = null;
+    } else {
+      await saveLog({
+        type: csvType,
+        dateStr: "all",
+        json: null,
+        csv: "",
+        replaceCsv: csvText,
+        fileName: csvFile,
+        suppressModal: true
+      });
+    }
 
     // CloudFront の URL（loader.js と統一）
     const url = `https://d3sscxnlo0qnhe.cloudfront.net/logs/${csvType}/${csvFile}`;
@@ -390,7 +411,7 @@ export async function saveCsvFile(csvType, csvFile) {
 
   } catch (e) {
     console.error("❌ saveLog error:", e);
-    updateSaveModal("保存に失敗しました（Console を確認してください）");
+    updateSaveModal(`保存に失敗しました: ${String(e?.message || e)}`);
   }
 
   dbg("=== saveCsvFile END ===");

@@ -7,7 +7,7 @@ const vm = require("node:vm");
 function createPage(logs) {
   const modals = [];
   const listeners = {};
-  const rows = { innerHTML: "", addEventListener: (name, callback) => { listeners[name] = callback; } };
+  const rows = { innerHTML: "", replaceChildren() { this.innerHTML = ""; }, addEventListener: (name, callback) => { listeners[name] = callback; } };
   const elements = {
     field: {},
     start: {},
@@ -23,6 +23,7 @@ function createPage(logs) {
     document: { getElementById: id => elements[id] || null },
     fetch: async url => {
       const type = String(url).match(/\/logs\/([^/]+)\//)?.[1];
+      if (typeof logs[type] === "number") return { ok: false, status: logs[type] };
       return { ok: true, json: async () => logs[type] || { years: {} } };
     },
     safeFieldName: value => value,
@@ -115,4 +116,13 @@ test("legacy entries without distributed quantities report that data is unavaila
 
   clickUsage(page.listeners, 0);
   assert.match(page.modals[0].html, /使用量の記録はありません/);
+});
+
+test("missing logs are empty but access errors are visible", async () => {
+  const missing = createPage({ pesticide: 404 });
+  await missing.finished;
+  assert.match(missing.elements.rows.innerHTML, /該当する記録がありません/);
+  const denied = createPage({ pesticide: 403 });
+  await denied.finished;
+  assert.match(denied.elements["kpi-line"].textContent, /取得できません.*403/);
 });

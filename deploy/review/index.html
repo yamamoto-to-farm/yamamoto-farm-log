@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>確認が必要な記録 - 山本農園</title>
+  <link rel="stylesheet" href="/common/css/main.css?v=1">
+  <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+</head>
+<body>
+  <main class="page-container" id="page-area" style="display:none">
+    <h1 class="page-title">確認が必要な記録</h1>
+    <p>最新の収穫・出荷記録とサマリーを照合します。未計量は異常とは限りません。</p>
+    <div id="review-status" class="card" role="status">読み込み中…</div>
+    <div id="review-results"></div>
+    <p><a href="/index.html">トップに戻る</a></p>
+  </main>
+  <script type="module">
+    import { verifyLocalAuth } from "/common/ui.js";
+    import { renderHeader } from "/common/header.js";
+    import { initRecordReview } from "./review.js?v=20261218-1";
+    window.addEventListener("DOMContentLoaded", async () => {
+      if (!await verifyLocalAuth()) return;
+      renderHeader();
+      document.getElementById("page-area").style.display = "block";
+      await initRecordReview();
+    });
+  </script>
+  <script src="/common/sw-register.js?v=20260713-1"></script>
+</body>
+</html>

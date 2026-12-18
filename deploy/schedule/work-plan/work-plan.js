@@ -6,7 +6,7 @@ import { loadJSON } from "/common/json.js";
 import { openPlanTaskModal } from "/common/work-plan-form.js?v=20261105-task-2";
 import { saveApiRequest } from "/common/save/api.js";
 import { loadPlantingOutlooks, monthlyOutlookTotal } from "/common/planting-outlook.js?v=20261210-3";
-import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261210-4";
+import { showMonthlyPlantingModal } from "/common/planting-plan-modal.js?v=20261218-history-1";
 
 
 // 作業種別（monthly-work の分類に合わせる。廃棄系は計画対象外）

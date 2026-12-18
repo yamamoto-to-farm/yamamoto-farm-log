@@ -27,6 +27,7 @@ GENERAL_TYPES = {
     "weeding", "hand-weeding", "field-maintenance", "intertill",
 }
 OUTLOOK_KEY = "logs/schedule/planting-outlook/all.json"
+WEIGHT_KEY = "logs/weight/all.csv"
 OUTLOOK_STATUSES = {"unconfirmed", "good", "delayed", "disease", "finished"}
 
 
@@ -132,6 +133,8 @@ def append_csv(data, role):
         raise RequestError(400, "追加する記録がありません。")
     key = f"logs/{kind}/all.csv"
     require_path(key, role)
+    if key == WEIGHT_KEY:
+        raise RequestError(403, "出荷記録は専用の保存操作を利用してください。")
     for _ in range(3):
         try:
             old = S3.get_object(Bucket=BUCKET, Key=key)
@@ -154,6 +157,37 @@ def append_csv(data, role):
             }:
                 raise
     raise RequestError(409, "同時更新が発生しました。再試行してください。")
+
+
+def read_weight_csv(role):
+    require_path(WEIGHT_KEY, role)
+    try:
+        obj = S3.get_object(Bucket=BUCKET, Key=WEIGHT_KEY)
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") in {"NoSuchKey", "404"}:
+            raise RequestError(404, "出荷記録が見つかりません。管理者にお問い合わせください。") from error
+        raise
+    with obj["Body"] as stream:
+        content = stream.read().decode("utf-8")
+    return {"content": content, "revision": obj["ETag"]}
+
+
+def replace_weight_csv(data, role):
+    require_path(WEIGHT_KEY, role)
+    content, revision = data.get("content"), data.get("revision")
+    if (not isinstance(content, str) or not content.strip()
+            or not isinstance(revision, str) or not revision or len(revision) > 256):
+        raise RequestError(400, "出荷記録または更新前の版が不正です。")
+    try:
+        S3.put_object(Bucket=BUCKET, Key=WEIGHT_KEY, Body=content.encode("utf-8"),
+                      ContentType="application/octet-stream", IfMatch=revision)
+    except ClientError as error:
+        if error.response.get("Error", {}).get("Code") in {
+            "PreconditionFailed", "ConditionalRequestConflict", "409", "412"
+        }:
+            raise RequestError(409, "別の更新があります。入力を控えてから再読み込みしてください。") from error
+        raise
+    return {"ok": True}
 
 
 def save_planting_outlook(data):
@@ -247,6 +281,8 @@ def lambda_handler(event, context):
             require_path(key, role)
             if key == OUTLOOK_KEY:
                 return response(200, save_planting_outlook(data))
+            if key == WEIGHT_KEY:
+                raise RequestError(403, "出荷記録は専用の保存操作を利用してください。")
             if not isinstance(content, str):
                 raise RequestError(400, "保存内容が不正です。")
             try:
@@ -260,6 +296,8 @@ def lambda_handler(event, context):
             require_path(key, role)
             if key == OUTLOOK_KEY:
                 raise RequestError(403, "作況は専用の保存操作を利用してください。")
+            if key == WEIGHT_KEY:
+                raise RequestError(403, "出荷記録は専用の保存操作を利用してください。")
             if content_type not in {"application/json", "application/octet-stream", "text/plain"}:
                 raise RequestError(400, "保存形式が不正です。")
             url = S3.generate_presigned_url(
@@ -269,6 +307,10 @@ def lambda_handler(event, context):
             )
             return response(200, {"url": url})
         if route == "POST /append":
+            if data.get("operation") == "read-weight":
+                return response(200, read_weight_csv(role))
+            if data.get("operation") == "replace-weight":
+                return response(200, replace_weight_csv(data, role))
             return response(200, append_csv(data, role))
         raise RequestError(404, "APIルートが見つかりません。")
     except RequestError as error:

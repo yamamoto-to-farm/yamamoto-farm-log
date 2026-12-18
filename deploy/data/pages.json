@@ -20,6 +20,8 @@
     { "id": "annual-access", "path": "/schedule/annual/index.html", "roles": ["family", "admin"], "accessOnly": true },
     { "id": "field-weather-access", "path": "/fields/weather.html", "roles": ["family", "admin"], "accessOnly": true },
     { "id": "field-work-logs-access", "path": "/fields/work-logs.html", "roles": ["family", "admin"], "accessOnly": true },
+    { "id": "lot-history-access", "path": "/fields/lot-history.html", "roles": ["family", "admin"], "accessOnly": true },
+    { "id": "record-review", "name": "確認が必要な記録", "path": "/review/index.html", "category": "作業日誌・記録一覧/記録一覧", "roles": ["family", "admin"], "icon": "assets/icons/analysis.png", "openLog": false },
     { "id": "fertilizer-month-access", "path": "/fertilizer/list/month.html", "roles": ["family", "admin"], "accessOnly": true },
     { "id": "pesticide-month-access", "path": "/pesticide/list/month.html", "roles": ["family", "admin"], "accessOnly": true },
     { "id": "soil-work-access", "path": "/field/soil-work/index.html", "roles": ["worker", "family", "admin"], "accessOnly": true },
