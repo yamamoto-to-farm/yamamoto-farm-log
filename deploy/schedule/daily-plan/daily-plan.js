@@ -164,6 +164,7 @@ function validateParticipants() {
 function notice(message, error = false) {
   el("status").textContent = message;
   el("status").classList.toggle("error", error);
+  el("form-status").textContent = error ? message : "";
   el("plan-login").hidden = hasSession();
 }
 function renderWorkers() {
@@ -375,9 +376,9 @@ function renderSaved() {
     const sentLabel = acceptedCount > 0 && acceptedCount < recipients.length
       ? `一部LINE受付済み（${acceptedCount}/${recipients.length}名・配達未確認）` : "送信済み（LINE受付・配達未確認）";
     return `<article class="saved-plan"><h3>${escape(participants.join("・"))}</h3>
-      ${hasRecipients || plan.last_communication ? `<p class="plan-note">${plan.last_communication ? `${sent ? sentLabel : "連絡用にコピー済み"}${plan.communication_changed ? "・連絡後に変更あり" : ""}` : "連絡前"}</p>` : ""}
+      ${hasRecipients || plan.last_communication ? `<p class="plan-note">${plan.last_communication ? `${plan.last_communication.status === "sent" ? sentLabel : "連絡用にコピー済み"}${plan.communication_changed ? "・連絡後に変更あり" : ""}` : "連絡前"}</p>` : ""}
       ${plan.off ? `<p>中止${plan.off_reason ? `：${escape(plan.off_reason)}` : ""}</p>` : ""}
-      ${plan.blocks.map(block => `<p>${block.start && block.end ? `作業全体：${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}</p>${block.memo ? `<p style="white-space:pre-wrap">作業全体のメモ：${escape(block.memo)}</p>` : ""}
+      ${plan.blocks.map(block => `<p>${block.start && block.end ? `作業全体：${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}${block.shed ? "（作業場集合）" : ""}</p>${block.memo ? `<p style="white-space:pre-wrap">作業全体のメモ：${escape(block.memo)}</p>` : ""}
         ${Object.entries(block.participation || {}).map(([name, ranges]) => `<p class="plan-note">${escape(name)} 参加：${ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("／")}</p>`).join("")}`).join("")}
       ${plan.memo ? `<p style="white-space:pre-wrap">予定全体のメモ：${escape(plan.memo)}</p>` : ""}
       <div class="plan-actions"><button type="button" class="secondary-btn" data-edit="${escape(id)}">編集</button>
@@ -401,7 +402,8 @@ async function loadDay(preferredId = null) {
   el("saved-plans").inert = true;
   el("continue-team").disabled = true;
   el("communication-history").replaceChildren();
-  el("shift-state").textContent = "";
+  el("shift-state").textContent = shiftReady
+    ? `${shiftEligible.size}人の出勤予定を読み込み済みです。` : "";
   el("message-link").href = `/admin/message/index.html?date=${date}`;
   el("work-plan-link").href = `/schedule/work-plan/index.html?ym=${date.slice(0, 7)}`;
   notice("予定を読み込み中…");
@@ -612,21 +614,35 @@ window.addEventListener("DOMContentLoaded", async () => {
       },
     });
   };
+  let previousKind = el("plan-kind").value;
   el("plan-scope").onchange = () => {
+    if ((selectedFamily.length || selectedParts.length) && !confirm("入力対象を変更すると選択済みの作業者が解除されます。変更しますか？")) {
+      el("plan-scope").value = inputScope;
+      return;
+    }
     inputScope = el("plan-scope").value;
     selectedFamily = []; selectedParts = [];
     blocks.forEach(block => { delete block.companions; });
     el("plan-kind").value = "";
     renderScope(); renderWorkers(); renderBlocks();
+    previousKind = el("plan-kind").value;
   };
+  el("plan-kind").onfocus = () => { previousKind = el("plan-kind").value; };
   el("plan-kind").onchange = () => {
     const mode = el("plan-kind").value;
+    const removesFamily = selectedFamily.length && !["family", "mixed"].includes(mode);
+    const removesParts = selectedParts.length && (mode === "family" || !mode || (mode === "single" && selectedParts.length > 1));
+    if ((removesFamily || removesParts) && !confirm("作業形態を変更すると選択済みの作業者が解除されます。変更しますか？")) {
+      el("plan-kind").value = previousKind;
+      return;
+    }
     if (!["family", "mixed"].includes(mode)) {
       selectedFamily = [];
       blocks.forEach(block => { delete block.companions; });
     }
     if (mode === "family" || !mode || (mode === "single" && selectedParts.length > 1)) selectedParts = [];
     renderWorkers(); renderBlocks();
+    previousKind = el("plan-kind").value;
   };
   el("add-block").onclick = () => { blocks.push(newBlock()); initializeWorkTime(); renderBlocks(); };
   el("plan-blocks").oninput = event => {

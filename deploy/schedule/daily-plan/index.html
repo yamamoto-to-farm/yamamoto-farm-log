@@ -30,6 +30,12 @@
     <p id="shift-state" class="plan-note"></p>
     </section>
     <section class="card">
+      <h2 class="section-title">この日の保存済み予定</h2>
+      <p id="unplanned-parts" class="plan-note" role="status"></p>
+      <div id="saved-plans"></div>
+      <button id="continue-team" type="button" class="primary-btn" disabled>続けて作業予定を追加</button>
+    </section>
+    <section class="card">
       <h2 class="section-title">予定を追加・編集</h2>
       <form id="plan-form">
         <fieldset id="plan-inputs" disabled>
@@ -60,6 +66,7 @@
           <div class="plan-actions"><button id="plan-off-toggle" type="button" class="secondary-btn plan-toggle" aria-pressed="false">この予定を中止にする（削除せず残します）</button></div>
           <label>中止理由 <input id="plan-off-reason" class="form-input" maxlength="500"></label>
           <label>予定全体のメモ <textarea id="plan-memo" class="form-textarea" maxlength="2000"></textarea></label>
+          <p id="form-status" class="error" role="status" aria-live="polite"></p>
           <div class="plan-actions">
             <button type="submit" class="primary-btn">予定を保存</button>
             <button id="cancel-edit" type="button" class="secondary-btn">入力をクリア</button>
@@ -67,22 +74,16 @@
         </fieldset>
       </form>
     </section>
-    <section class="card">
-      <h2 class="section-title">連絡時点の控え</h2>
+    <details class="card">
+      <summary class="section-title">連絡時点の控え</summary>
       <p class="plan-note" data-help="連絡時点の控えについて">宛先ごとの最新の控えと現在の予定を比較します。コピー済みはLINE送信完了を意味しません。</p>
       <div id="communication-history"></div>
-    </section>
-    <section class="card">
-      <h2 class="section-title">この日の保存済み予定</h2>
-      <p id="unplanned-parts" class="plan-note" role="status"></p>
-      <div id="saved-plans"></div>
-      <button id="continue-team" type="button" class="primary-btn" disabled>続けて作業予定を追加</button>
-    </section>
+    </details>
     <div class="plan-actions">
       <a id="message-link" class="secondary-btn" href="/admin/message/index.html">業務連絡ページへ</a>
       <a class="secondary-btn" href="/index.html">トップへ戻る</a>
     </div>
   </main>
-  <script type="module" src="./daily-plan.js?v=20261217-through-display-1"></script>
+  <script type="module" src="./daily-plan.js?v=20261218-editor-fixes-1"></script>
 </body>
 </html>

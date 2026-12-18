@@ -173,7 +173,7 @@ function screen(deps = {}) {
     "plan-parts", "participant-kind", "plan-form", "plan-blocks", "editing-label", "plan-memo", "page-area",
     "plan-reporter", "plan-off", "plan-off-toggle", "plan-off-reason", "communication-history", "shift-candidates", "shift-state", "work-plan-link",
     "plan-kind", "plan-scope", "reporter-group", "unplanned-parts", "continue-team",
-    "family-recipients", "family-recipients-group"];
+    "family-recipients", "family-recipients-group", "form-status"];
   for (const id of ids) nodes[id] = { value: "", checked: false, children: [], innerHTML: "",
     setAttribute(key, value) { this[key] = value; },
     classList: { toggle() {} }, replaceChildren() { this.children = []; }, reset() {}, scrollIntoView() {} };
@@ -205,10 +205,33 @@ test("task memos cannot be silently saved through an older API", async () => {
   await nodes["plan-form"].onsubmit({ preventDefault() {} });
   assert.equal(writes.length, 0);
   assert.match(nodes.status.textContent, /作業メモ.*API/);
+  assert.match(nodes["form-status"].textContent, /作業メモ.*API/);
   vm.runInContext("record.block_memo_support=true;", context);
   await nodes["plan-form"].onsubmit({ preventDefault() {} });
   assert.equal(writes.length, 1);
   assert.equal(writes[0].plan.blocks[0].memo, "注意");
+});
+test("changing scope or work mode asks before removing selected workers", async () => {
+  const handlers = {};
+  const { context, nodes } = screen({
+    window: { currentRole: "admin", addEventListener(name, fn) { handlers[name] = fn; } },
+    verifyLocalAuth: async () => true, renderHeader() {}, confirm: () => false,
+    location: { search: "?date=2026-11-04" },
+    parseDateInputLocal: () => null, formatLocalYmd: () => "2026-11-04",
+  });
+  for (const id of ["select-workers", "add-block", "cancel-edit", "reload", "load-shift", "refresh-shift"]) nodes[id] = {};
+  await handlers.DOMContentLoaded();
+  vm.runInContext('selectedFamily=["家族A"];', context);
+  nodes["plan-scope"].value = "parts";
+  nodes["plan-scope"].onchange();
+  assert.equal(nodes["plan-scope"].value, "family");
+  assert.equal(vm.runInContext("selectedFamily[0]", context), "家族A");
+  nodes["plan-kind"].value = "family";
+  nodes["plan-kind"].onfocus();
+  nodes["plan-kind"].value = "single";
+  nodes["plan-kind"].onchange();
+  assert.equal(nodes["plan-kind"].value, "family");
+  assert.equal(vm.runInContext("selectedFamily[0]", context), "家族A");
 });
 test("legacy multi-block plans are editable without losing scoped participants", () => {
   const { context, nodes } = screen();
@@ -253,6 +276,18 @@ test("copied and sent status is displayed with sent deletion disabled and histor
     record.data.communications=[{plan_id:"test",status:"sent",at:"2026-11-04",
       recipients:["家族A"],plan:testPlan,message:"控え"}]; renderSaved();`, context);
   assert.match(nodes["saved-plans"].innerHTML, /data-delete="test" disabled/);
+  assert.match(nodes["saved-plans"].innerHTML, /連絡用にコピー済み/);
+  assert.doesNotMatch(nodes["saved-plans"].innerHTML, /送信済み/);
+});
+test("saved plans show the meeting location and retain the shift indicator on reload", async () => {
+  const { context, nodes } = screen();
+  await context.loadDay();
+  vm.runInContext(`shiftReady=true;shiftEligible=new Set(["A"]);record.data.plans.test={
+    source:"direct",names:["A"],recipients:[],off:false,blocks:[{task:"収穫",fields:[],shed:true}]
+  };renderSaved();`, context);
+  assert.match(nodes["saved-plans"].innerHTML, /収穫（作業場集合）/);
+  await context.loadDay();
+  assert.match(nodes["shift-state"].textContent, /1人.*読み込み済み/);
 });
 test("saved plans distinguish partial LINE receipt from full receipt and keep deletion locked", () => {
   const { context, nodes } = screen();
