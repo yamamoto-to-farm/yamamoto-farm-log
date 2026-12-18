@@ -60,6 +60,21 @@ test("settlement details start collapsed and the review count remains outside", 
   assert.ok(html.indexOf('id="summary"') < html.indexOf('<details id="items-details"'));
 });
 
+test("sales period selection keeps its start-date limit and updates the chosen preset", async () => {
+  const { context, element } = await setup();
+  context.todayLocalYmd = () => "2026-12-18";
+  vm.runInContext(`updatePeriodButtons = period => { selectedPeriod = period; };
+    render = () => {};
+    selectPeriod("year");`, context);
+  assert.equal(element("from").value, "2026-11-01");
+  assert.equal(element("to").value, "2026-12-18");
+  assert.equal(context.selectedPeriod, "year");
+  vm.runInContext('selectPeriod("previous")', context);
+  assert.equal(element("from").value, "2026-11-01");
+  assert.equal(element("to").value, "2026-11-30");
+  assert.equal(context.selectedPeriod, "previous");
+});
+
 test("sales chart shows monthly bars, quantity line and product-specific details", async () => {
   const { context, trends, element } = await setup();
   vm.runInContext(`renderTrends([

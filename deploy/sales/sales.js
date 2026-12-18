@@ -6,11 +6,13 @@ import { hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { analyzeSales } from "./sales-logic.js?v=20261125-1";
 import { salesApi as api, openSettlementPdf } from "./sales-api.js?v=20261125-1";
 import { chartScale } from "/finance/finance-logic.js?v=20261107-dashboard-1";
+import { createPeriodButtonUpdater } from "/common/period-buttons.js?v=20261218-1";
 
 const startDate = "2026-11-01";
 const el = id => document.getElementById(id);
 const lastSyncKey = "sales-last-successful-sync";
 let reports = [], weights = [], busy = false, loaded = false;
+let updatePeriodButtons = () => {};
 
 function status(message, error = false) {
   el("status").textContent = message;
@@ -151,6 +153,7 @@ function renderTrends(monthly) {
 }
 
 function render() {
+  updatePeriodButtons();
   for (const id of ["monthly", "items", "summary"]) el(id).replaceChildren();
   el("matching").textContent = "";
   if (el("from").value < startDate) throw new Error("開始日は2026年11月1日以降にしてください。");
@@ -247,15 +250,20 @@ function showLastSync() {
     : "この端末でのJA一覧確認日時は未記録です。";
 }
 
-function selectPeriod(period) {
-  const today = todayLocalYmd();
+function salesPeriod(period, today) {
   const [year, month] = today.split("-").map(Number);
   const start = period === "previous" ? new Date(year, month - 2, 1)
     : new Date(year, period === "year" ? 0 : month - 1, 1);
   const end = period === "previous" ? new Date(year, month - 1, 0) : new Date(year, month - 1, Number(today.slice(8)));
   const ymd = date => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-  el("from").value = ymd(start) < startDate ? startDate : ymd(start);
-  el("to").value = ymd(end);
+  return { from: ymd(start) < startDate ? startDate : ymd(start), to: ymd(end) };
+}
+
+function selectPeriod(period) {
+  const range = salesPeriod(period, todayLocalYmd());
+  el("from").value = range.from;
+  el("to").value = range.to;
+  updatePeriodButtons(period);
   render();
 }
 
@@ -287,6 +295,9 @@ window.addEventListener("DOMContentLoaded", async () => {
   const params = new URLSearchParams(location.search);
   el("from").value = params.get("from") || startDate;
   el("to").value = params.get("to") || todayLocalYmd();
+  updatePeriodButtons = createPeriodButtonUpdater(document.querySelectorAll("[data-period]"), el("from"), el("to"),
+    period => salesPeriod(period, todayLocalYmd()));
+  updatePeriodButtons();
   showLastSync();
   el("login").addEventListener("click", () => run(() => login(`/sales/index.html${location.search}${location.hash}`)));
   el("refresh").addEventListener("click", () => run(async () => { await refresh(); status("保存済みデータを更新しました。"); }));

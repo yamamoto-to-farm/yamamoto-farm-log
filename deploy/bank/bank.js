@@ -4,6 +4,7 @@ import { showSaveResult } from "/common/save-modal.js?v=20261105-result-1";
 import { config } from "/photos/config.js";
 import { clearSession, ensureToken, hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
+import { createPeriodButtonUpdater } from "/common/period-buttons.js?v=20261218-1";
 import { formatYen, periodPreset, chartScale } from "/finance/finance-logic.js?v=20261107-dashboard-1";
 import { categories, flattenStatements, filterItems, totals, monthlyTotals, needsAttention, sortItems,
   unclassifiedGroups, annualAnalysis, relatedItems, subcategories, itemParts, allocatedItems, validateAllocations,
@@ -22,6 +23,7 @@ let ruleState = { rules: [], revision: "" }, pendingRule = null, editingRuleId =
 let splitItem = null, splitRevision = "", splitRows = [], splitSaved = false;
 let invoiceLinks = { links: [], invoices: [], revision: "" }, linkItem = null, linkStatementRevision = "";
 let initialTransactionApplied = false;
+let updatePeriodButtons = () => {};
 
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -400,6 +402,7 @@ function badge(id, count) {
 }
 
 function render() {
+  updatePeriodButtons();
   const current = filters(), list = filtered();
   el("details-query").value = current.query;
   el("filter-error").textContent = current.from && current.to && current.from > current.to ? "開始月は終了月以前にしてください。" : "";
@@ -1015,6 +1018,9 @@ async function initialize() {
   if (!["admin", "family"].includes(window.currentRole)) { location.replace("/index.html"); return; }
   renderHeader();
   el("page-area").hidden = false;
+  updatePeriodButtons = createPeriodButtonUpdater(document.querySelectorAll("[data-period]"), el("from"), el("to"),
+    period => periodPreset(period, todayLocalYmd()));
+  updatePeriodButtons();
   for (const category of categories) for (const id of ["category", "edit-category", "rule-category"]) {
     if (id === "rule-category" && category === "未分類") continue;
     const option = node("option", category);
@@ -1033,6 +1039,7 @@ async function initialize() {
       const period = periodPreset(button.dataset.period, todayLocalYmd());
       el("from").value = period.from;
       el("to").value = period.to;
+      updatePeriodButtons(button.dataset.period);
       page = 0;
       render();
     };

@@ -7,6 +7,31 @@ const vm = require("node:vm");
 
 const root = join(__dirname, "..", "deploy", "finance");
 const logic = () => import(pathToFileURL(join(root, "finance-logic.js")).href);
+test("period buttons follow the current range and preserve an explicitly selected matching preset", async () => {
+  const { createPeriodButtonUpdater } = await import(pathToFileURL(join(root, "..", "common", "period-buttons.js")).href);
+  const { periodPreset } = await logic();
+  const buttons = ["month", "previous-month", "year", "all"].map(period => ({
+    dataset: { period }, setAttribute(name, value) { this[name] = value; },
+  }));
+  const from = { value: "" }, to = { value: "" };
+  const update = createPeriodButtonUpdater(buttons, from, to, period => periodPreset(period, "2027-01-18"));
+  const selected = () => buttons.filter(button => button["aria-pressed"] === "true").map(button => button.dataset.period);
+  update();
+  assert.deepEqual(selected(), ["all"]);
+  from.value = to.value = "2027-01";
+  update("year");
+  assert.deepEqual(selected(), ["year"]);
+  update();
+  assert.deepEqual(selected(), ["year"]);
+  update("month");
+  assert.deepEqual(selected(), ["month"]);
+  to.value = "2027-02";
+  update();
+  assert.deepEqual(selected(), []);
+  from.value = to.value = "2026-12";
+  update();
+  assert.deepEqual(selected(), ["previous-month"]);
+});
 test("annual coverage, comparison and caveats share one help modal while totals stay visible", () => {
   const html = readFileSync(join(root, "index.html"), "utf8");
   assert.match(html, /<h2>年間の分類割合・前年比較<\/h2>\s*<div data-help="年間集計の取り込み状況・前年比較">[\s\S]*?id="annual-coverage"[\s\S]*?id="annual-comparison"[\s\S]*?比較は参考値[\s\S]*?<\/div>\s*<label>対象年/);

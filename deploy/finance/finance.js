@@ -8,6 +8,7 @@ import {
   annualCategoryTotals, annualComparison, nextForecast, periodPreset, needsReview, sortItems, unclassifiedGroups, uploadOutcome,
 } from "./finance-logic.js?v=20261107-dashboard-1";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
+import { createPeriodButtonUpdater } from "/common/period-buttons.js?v=20261218-1";
 import { initSuppliers, originalControl, displayQuantity } from "./supplier-invoices.js?v=20261218-chart-2";
 import { renderAnnualDonut } from "./monthly-chart.js?v=20261218-1";
 
@@ -22,6 +23,7 @@ let editItem = null;
 let editGroup = null;
 let savingEdit = false;
 let suppliers;
+let updatePeriodButtons = () => {};
 
 function node(tag, text, className) {
   const result = document.createElement(tag);
@@ -220,6 +222,7 @@ function statistic(label, value) {
 }
 
 function render() {
+  updatePeriodButtons();
   const values = filters();
   el("filter-error").textContent = values.from && values.to && values.from > values.to
     ? "開始月は終了月以前にしてください。" : "";
@@ -292,6 +295,7 @@ function applyPeriod(preset) {
   const range = periodPreset(preset, todayLocalYmd());
   el("from").value = range.from;
   el("to").value = range.to;
+  updatePeriodButtons(preset);
   page = 0;
   render();
 }
@@ -745,6 +749,9 @@ async function initialize() {
   }
   renderHeader();
   el("page-area").hidden = false;
+  updatePeriodButtons = createPeriodButtonUpdater(document.querySelectorAll("[data-period]"), el("from"), el("to"),
+    period => periodPreset(period, todayLocalYmd()));
+  updatePeriodButtons();
   for (const category of categories) {
     for (const id of ["category", "edit-category"]) {
       const option = node("option", category);
