@@ -1,4 +1,4 @@
-import { mergeTimeRanges } from "/common/work-plan-time.js?v=20261104-time-1";
+import { mergeTimeRanges, intersectTimeRanges, subtractTimeRanges } from "/common/work-plan-time.js?v=20261218-individual-1";
 
 export function planRecipients(plan) {
   return plan.recipients || (plan.source === "message" ? plan.names : []);
@@ -48,7 +48,8 @@ export function buildPlanMessage(plan, date, envelope = true) {
     }
     if (plan.kind === "2") {
       lines.push("パートさんのみでの作業です。", `連絡係は${plan.reporter}さんにお願いします。`,
-        "作業の開始・終了時（昼をまたぐ日は休憩の前後も）に、写真つきのLINE報告をお願いします。", "");
+        "作業の開始・終了時（昼をまたぐ日は休憩の前後も）に、写真つきのLINE報告をお願いします。",
+        ...(plan.soloWork ? ["一人で作業する時間帯は、ご本人が報告してください。"] : []), "");
     } else if (plan.kind === "3") {
       lines.push("1人での作業になります。",
         "作業の開始・終了時（昼をまたぐ日は休憩の前後も）に、写真つきのLINE報告をお願いします。",
@@ -85,10 +86,21 @@ export function messageGroups(plans, familyNames = new Set()) {
           ...block, start: ranges[0].start, end: ranges.at(-1).end, displayRanges: ranges,
         }];
       });
-      return { id, plan, displayPlan: { ...plan, blocks } };
+      let kind = plan.kind;
+      let soloWork = false;
+      if (kind === "2" && !plan.off && blocks.length
+        && plan.blocks.every(block => block.participation?.[name]?.length)) {
+        const durations = plan.blocks.flatMap(block => block.participation[name]);
+        const shared = plan.blocks.flatMap(block => intersectTimeRanges(block.participation[name],
+          Object.entries(block.participation).filter(([other]) => other !== name).flatMap(([, ranges]) => ranges)));
+        soloWork = subtractTimeRanges(durations, shared).length > 0;
+        if (!shared.length) kind = "3";
+      }
+      return { id, plan, displayPlan: { ...plan, kind, soloWork, blocks } };
     });
     const key = JSON.stringify([ids, attendance, personal.map(entry => entry.displayPlan.blocks.map(block =>
-      [block.task, block.start, block.end, block.displayRanges]))]);
+      [block.task, block.start, block.end, block.displayRanges])), personal.map(entry =>
+      [entry.displayPlan.kind, entry.displayPlan.soloWork])]);
     if (!groups.has(key)) groups.set(key, { ids, recipients: [], attendance, personal, issues });
     groups.get(key).recipients.push(name);
   }

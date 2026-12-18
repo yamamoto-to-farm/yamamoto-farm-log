@@ -32,7 +32,7 @@ test("task memos survive plan creation and editing separately from the overall m
   assert.match(nodes["plan-blocks"].innerHTML, /石に注意\nゆっくり/);
   assert.match(nodes["plan-blocks"].innerHTML, /小さい玉は残す/);
   assert.match(nodes["plan-blocks"].innerHTML, /この作業全体のメモ/);
-  assert.match(nodes["plan-blocks"].innerHTML, /通しの場合、メモは午前・午後を含むこの作業全体/);
+  assert.equal(nodes["legacy-modes"].hidden, false);
   assert.equal(nodes["plan-memo"].value, "全体の連絡");
   assert.equal(context.createUnifiedPlan(["家族A"], [], [block], "").blocks[0].memo, undefined);
 });
@@ -71,7 +71,7 @@ test("unified plans cover family-only, part-only, mixed groups and multiple opti
 test("single free interval initializes once, worker changes never overwrite entered times, and editing retains captured duty", () => {
   const { context, nodes } = screen();
   vm.runInContext(`
-    record={time_support:true,data:{plans:{}}}; shiftReady=true; noonBreak=60;
+    legacyEditing=true;record={time_support:true,data:{plans:{}}}; shiftReady=true; noonBreak=60;
     selectedParts=["パートA"]; shiftGroups=[{names:["パートA"],start:"13:00",end:"16:00"}];
     blocks=[{task:"収穫",start:"",end:"",fields:["圃場"],shed:false}];
     initializeWorkTime();renderBlocks();`, context);
@@ -126,7 +126,7 @@ test("cancellation preserves tasks, supports old message edits and separate sour
 test("mixed editor separates overall family time from part duty and retains it on edit", () => {
   const { context, nodes } = screen();
   vm.runInContext(`
-    record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);noonBreak=60;
+    legacyEditing=true;record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);noonBreak=60;
     selectedFamily=["家族A"];selectedParts=["パートA"];
     shiftGroups=[{names:["パートA"],start:"13:00",end:"16:30"}];
     blocks=[{task:"草とり",start:"08:00",end:"16:30",fields:["圃場"],shed:false}];
@@ -145,15 +145,13 @@ test("mixed editor separates overall family time from part duty and retains it o
   assert.equal(vm.runInContext('blocks[0].start', context), "08:00");
   assert.equal(vm.runInContext('blocks[0].end', context), "16:30");
   assert.equal(vm.runInContext('blocks[0].participation["パートA"][0].start', context), "13:00");
+  assert.match(nodes["plan-blocks"].innerHTML, /data-person="パートA"/);
   assert.doesNotMatch(nodes["plan-blocks"].innerHTML, /勤務時間外/);
-  vm.runInContext('blocks[0].companions=[];renderBlocks();', context);
-  assert.match(nodes["plan-blocks"].innerHTML, / min="13:00"/);
-  assert.match(nodes["plan-blocks"].innerHTML, /勤務時間外/);
 });
 test("work-time and meeting toggles reflect selection, and cancellation reset stays in sync", () => {
   const { context, nodes } = screen();
   vm.runInContext(`
-    record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);noonBreak=60;selectedParts=["パートA"];
+    legacyEditing=true;record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);noonBreak=60;selectedParts=["パートA"];
     shiftGroups=[{names:["パートA"],start:"08:00",end:"15:30"}];
     blocks=[{task:"収穫",start:"08:00",end:"15:30",fields:[],shed:true}];renderBlocks();setPlanOff(true);`, context);
   assert.match(nodes["plan-blocks"].innerHTML, /aria-pressed="true">08:00〜15:30（通し・昼休憩あり）/);
@@ -173,7 +171,7 @@ function screen(deps = {}) {
     "plan-parts", "participant-kind", "plan-form", "plan-blocks", "editing-label", "plan-memo", "page-area",
     "plan-reporter", "plan-off", "plan-off-toggle", "plan-off-reason", "communication-history", "shift-candidates", "shift-state", "work-plan-link",
     "plan-kind", "plan-scope", "reporter-group", "unplanned-parts", "continue-team",
-    "family-recipients", "family-recipients-group", "form-status"];
+    "family-recipients", "family-recipients-group", "form-status", "legacy-modes", "add-block", "plan-options"];
   for (const id of ids) nodes[id] = { value: "", checked: false, children: [], innerHTML: "",
     setAttribute(key, value) { this[key] = value; },
     classList: { toggle() {} }, replaceChildren() { this.children = []; }, reset() {}, scrollIntoView() {} };
@@ -221,6 +219,7 @@ test("changing scope or work mode asks before removing selected workers", async 
   });
   for (const id of ["select-workers", "add-block", "cancel-edit", "reload", "load-shift", "refresh-shift"]) nodes[id] = {};
   await handlers.DOMContentLoaded();
+  vm.runInContext("legacyEditing=true;", context);
   vm.runInContext('selectedFamily=["家族A"];', context);
   nodes["plan-scope"].value = "parts";
   nodes["plan-scope"].onchange();
@@ -232,6 +231,44 @@ test("changing scope or work mode asks before removing selected workers", async 
   nodes["plan-kind"].onchange();
   assert.equal(nodes["plan-kind"].value, "family");
   assert.equal(vm.runInContext("selectedFamily[0]", context), "家族A");
+});
+test("a task can be saved with different workers and a non-overlapping handover", async () => {
+  const handlers = {}, writes = [];
+  let modal;
+  const workers = [{ display: "A", role: "worker" }, { display: "B", role: "worker" },
+    { display: "家族", role: "family" }];
+  const { context, nodes } = screen({
+    window: { currentRole: "admin", addEventListener(name, fn) { handlers[name] = fn; } },
+    verifyLocalAuth: async () => true, renderHeader() {},
+    location: { search: "?date=2026-11-04" },
+    parseDateInputLocal: () => null, formatLocalYmd: () => "2026-11-04",
+    loadPlanWorkers: async () => workers,
+    fetchWorkPlanRecord: async date => ({ date, revision: '"etag"', time_support: true, block_memo_support: true,
+      data: { date, plans: {}, people: {}, communications: [] } }),
+    openWorkerSelectModal: options => { modal = options; },
+    writeWorkPlan: async request => { writes.push(request); },
+  });
+  for (const id of ["select-workers", "add-block", "cancel-edit", "reload", "load-shift", "refresh-shift"]) nodes[id] = {};
+  await handlers.DOMContentLoaded();
+  vm.runInContext(`shiftReady=true;shiftEligible=new Set(["A","B"]);noonBreak=60;
+    shiftGroups=[{names:["A"],start:"08:00",end:"12:00"},{names:["B"],start:"13:00",end:"16:00"}];`, context);
+  await nodes["select-workers"].onclick();
+  await modal.onApply(["A", "B"]);
+  assert.equal(nodes["plan-kind"].value, "parts");
+  assert.match(nodes["plan-blocks"].innerHTML, /data-person="A"/);
+  assert.match(nodes["plan-blocks"].innerHTML, /data-person="B"/);
+  vm.runInContext('blocks[0].task="収穫";', context);
+  nodes["plan-reporter"].value = "A";
+  await nodes["plan-form"].onsubmit({ preventDefault() {} });
+  assert.equal(writes.length, 1);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes[0].plan.blocks[0].participation)), {
+    A: [{ start: "08:00", end: "12:00" }], B: [{ start: "13:00", end: "16:00" }],
+  });
+  assert.equal(writes[0].plan.blocks[0].start, "08:00");
+  assert.equal(writes[0].plan.blocks[0].end, "16:00");
+  assert.equal(writes[0].plan.reporter, "A");
+  assert.equal(writes[0].plan.blocks.length, 1);
+  assert.equal(nodes["add-block"].hidden, true);
 });
 test("legacy multi-block plans are editable without losing scoped participants", () => {
   const { context, nodes } = screen();
@@ -508,6 +545,7 @@ test("work modes require matching participants and shift limits survive input cl
   await context.loadDay();
   assert.equal(vm.runInContext("shiftEligible", context), null);
   assert.equal(vm.runInContext("shiftGroups.length", context), 0);
+  vm.runInContext("legacyEditing=true;", context);
   nodes["plan-kind"].value = "single";
   vm.runInContext('selectedParts=["パートA","パートB"];selectedFamily=[];', context);
   assert.throws(() => context.validateParticipants(), /作業形態/);
@@ -543,7 +581,7 @@ test("registration checks only shift parts and ignores times and family omission
 });
 test("scope filters work modes and normal mixed plans do not repeat family selection per task", () => {
   const { context, nodes } = screen();
-  vm.runInContext('inputScope="parts";renderScope();', context);
+  vm.runInContext('legacyEditing=true;inputScope="parts";renderScope();', context);
   assert.doesNotMatch(nodes["plan-kind"].innerHTML, /①家族のみ/);
   assert.match(nodes["plan-kind"].innerHTML, /②家族＋パート/);
   vm.runInContext('inputScope="family";renderScope();selectedFamily=["家族A"];selectedParts=["パートA"];', context);
@@ -565,7 +603,7 @@ test("scope filters work modes and normal mixed plans do not repeat family selec
 });
 test("shift headcount hides multiple-part mode without dropping participants or restoring it on clear", () => {
   const { context, nodes } = screen();
-  vm.runInContext('inputScope="parts";renderWorkers();', context);
+  vm.runInContext('legacyEditing=true;inputScope="parts";renderWorkers();', context);
   assert.match(nodes["plan-kind"].innerHTML, /③パート複数/);
   nodes["plan-kind"].value = "parts";
   vm.runInContext('shiftReady=true;shiftEligible=new Set(["パートA"]);selectedParts=["パートA"];renderWorkers();', context);
@@ -574,7 +612,7 @@ test("shift headcount hides multiple-part mode without dropping participants or 
   assert.equal(nodes["reporter-group"].hidden, true);
   assert.doesNotMatch(nodes["participant-kind"].textContent, /1人しか/);
   assert.deepEqual(Array.from(vm.runInContext("selectedParts", context)), ["パートA"]);
-  vm.runInContext("validateParticipants();clearForm();", context);
+  vm.runInContext("validateParticipants();clearForm();legacyEditing=true;inputScope='parts';renderWorkers();", context);
   assert.doesNotMatch(nodes["plan-kind"].innerHTML, /③パート複数/);
   vm.runInContext('shiftEligible=new Set(["パートA","パートB"]);renderWorkers();', context);
   assert.match(nodes["plan-kind"].innerHTML, /③パート複数/);

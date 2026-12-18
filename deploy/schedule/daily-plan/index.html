@@ -6,7 +6,7 @@
   <title>作業予定の追加・編集 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
   <link rel="stylesheet" href="/common/filter.css?v=1">
-  <link rel="stylesheet" href="./daily-plan.css?v=20261105-task-1">
+  <link rel="stylesheet" href="./daily-plan.css?v=20261218-task-editor-1">
   <link rel="stylesheet" href="/common/css/work-plan-form.css?v=20261105-task-2">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -15,7 +15,7 @@
   <div id="header"></div>
   <main id="page-area" class="page-container" hidden>
     <h1 class="page-title">作業予定の追加・編集</h1>
-    <p data-help="作業予定の入力について">作業形態を選び、家族従業員・パート従業員の予定を作成・編集します。家族の時間・圃場は任意、パートの時間はシフトに合わせて設定します。</p>
+    <p data-help="作業予定の入力について">作業ごとに作業者と時間を選んで保存します。作業形態は選んだ作業者から判定します。</p>
     <p class="plan-note" data-help="作業予定と業務連絡">保存した予定を業務連絡で読み込み、コピーまたは確認後にLINE送信します。コピー済みの削除は警告付き、送信済みは削除できません。LINE受付は配達・既読の保証ではありません。</p>
     <section class="card page-toolbar" aria-label="対象日とシフト連携">
     <label>日付 <input id="plan-date" type="date" class="form-input"></label>
@@ -36,10 +36,12 @@
       <button id="continue-team" type="button" class="primary-btn" disabled>続けて作業予定を追加</button>
     </section>
     <section class="card">
-      <h2 class="section-title">予定を追加・編集</h2>
+      <h2 class="section-title">作業を追加・編集</h2>
       <form id="plan-form">
         <fieldset id="plan-inputs" disabled>
-          <legend id="editing-label">新しい予定</legend>
+          <legend id="editing-label">新しい作業</legend>
+          <div id="legacy-modes" hidden>
+          <p class="plan-note">複数作業をまとめた既存の予定を編集しています。作業者・連絡係は従来どおり予定全体に適用されます。</p>
           <label>予定入力の対象<select id="plan-scope" class="form-input">
             <option value="family">家族従業員の予定</option>
             <option value="parts">パート従業員の予定</option>
@@ -51,24 +53,28 @@
             <option value="parts">③パート複数</option>
             <option value="single">④パート１人</option>
           </select></label>
+          </div>
           <button id="select-workers" type="button" class="secondary-btn">作業者を選択</button>
-          <fieldset><legend>作業者</legend><div id="plan-workers" class="info-block">未選択</div></fieldset>
-          <fieldset id="family-recipients-group" hidden>
-            <legend>家族への業務連絡（任意）</legend>
-            <p class="plan-note" data-help="家族への業務連絡">連絡する家族を選択してください。全作業への参加と開始・終了時刻が必要です。作業時間から連絡用の時間帯を作ります。未選択なら従来どおり家族には連絡しません。</p>
-            <div id="family-recipients"></div>
-          </fieldset>
+          <div id="plan-workers" class="info-block">未選択</div>
           <p id="participant-kind" class="plan-note" role="status">作業者を選択してください。</p>
-          <label id="reporter-group" hidden>連絡係（パートのみ・複数人の場合）<select id="plan-reporter" class="form-input"></select></label>
+          <label id="reporter-group" hidden>連絡係（パートのみ・複数人が一緒に作業する場合）<select id="plan-reporter" class="form-input"></select></label>
           <div id="plan-blocks"></div>
-          <button id="add-block" type="button" class="secondary-btn">＋作業・時間帯を追加</button>
-          <input id="plan-off" type="checkbox" hidden>
-          <div class="plan-actions"><button id="plan-off-toggle" type="button" class="secondary-btn plan-toggle" aria-pressed="false">この予定を中止にする（削除せず残します）</button></div>
-          <label>中止理由 <input id="plan-off-reason" class="form-input" maxlength="500"></label>
-          <label>予定全体のメモ <textarea id="plan-memo" class="form-textarea" maxlength="2000"></textarea></label>
+          <button id="add-block" type="button" class="secondary-btn" hidden>＋作業・時間帯を追加</button>
+          <details id="plan-options" class="plan-options">
+            <summary>その他（家族への連絡・中止・予定全体のメモ）</summary>
+            <div id="family-recipients-group" hidden>
+              <p>家族への業務連絡（任意）</p>
+              <p class="plan-note" data-help="家族への業務連絡">連絡する家族を選択してください。全作業への参加と開始・終了時刻が必要です。作業時間から連絡用の時間帯を作ります。</p>
+              <div id="family-recipients"></div>
+            </div>
+            <input id="plan-off" type="checkbox" hidden>
+            <div class="plan-actions"><button id="plan-off-toggle" type="button" class="secondary-btn plan-toggle" aria-pressed="false">この予定を中止にする（削除せず残します）</button></div>
+            <label>中止理由 <input id="plan-off-reason" class="form-input" maxlength="500"></label>
+            <label>予定全体のメモ <textarea id="plan-memo" class="form-textarea" maxlength="2000"></textarea></label>
+          </details>
           <p id="form-status" class="error" role="status" aria-live="polite"></p>
           <div class="plan-actions">
-            <button type="submit" class="primary-btn">予定を保存</button>
+            <button type="submit" class="primary-btn">この作業を保存</button>
             <button id="cancel-edit" type="button" class="secondary-btn">入力をクリア</button>
           </div>
         </fieldset>
@@ -84,6 +90,6 @@
       <a class="secondary-btn" href="/index.html">トップへ戻る</a>
     </div>
   </main>
-  <script type="module" src="./daily-plan.js?v=20261218-editor-fixes-1"></script>
+  <script type="module" src="./daily-plan.js?v=20261218-task-editor-1"></script>
 </body>
 </html>

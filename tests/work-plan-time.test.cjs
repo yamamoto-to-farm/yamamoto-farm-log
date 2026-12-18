@@ -20,6 +20,45 @@ const timedPlan = () => {
     updated_at: "revision-1" };
 };
 
+test("individual times allow a handover and reject breaks, shift violations and other work", () => {
+  const duty = { A: [range("08:00", "12:00")], B: [range("13:00", "16:00")] };
+  const free = context.availableWorkTimes(["A", "B"], duty, {}, "", [], 60);
+  const windows = { A: [range("08:00", "12:00")], B: [range("13:00", "16:00")] };
+  const participation = context.individualWorkParticipation(windows, ["A", "B"], duty, free);
+  assert.deepEqual(plain(participation), windows);
+  const plan = context.createUnifiedPlan([], ["A", "B"], [{ ...block, start: "08:00", end: "16:00", participation }],
+    "", "A", false, "", "direct", duty);
+  const groups = context.messageGroups({ p: plan });
+  assert.equal(groups.length, 2);
+  for (const group of groups) {
+    const message = context.buildGroupMessage(group, "2026-11-04");
+    assert.match(message, /1人での作業/);
+    assert.doesNotMatch(message, /連絡係は/);
+  }
+  assert.throws(() => context.individualWorkParticipation({ ...windows, B: [range("12:30", "16:00")] },
+    ["A", "B"], duty, free), /勤務時間外/);
+  const busy = context.availableWorkTimes(["A", "B"], duty, { other: {
+    names: ["A"], off: false, blocks: [{ ...block, start: "09:00", end: "10:00" }],
+  } }, "", [], 60);
+  assert.throws(() => context.individualWorkParticipation(windows, ["A", "B"], duty, busy), /別作業/);
+  const full = { A: [range("08:00", "16:00")] };
+  const fullFree = context.availableWorkTimes(["A"], full, {}, "", [], 60);
+  assert.deepEqual(plain(context.individualWorkParticipation({ A: [range("08:00", "16:00")] }, ["A"], full, fullFree)),
+    { A: [range("08:00", "12:00"), range("13:00", "16:00")] });
+  assert.throws(() => context.individualWorkParticipation({ A: [range("12:15", "15:00")] }, ["A"], full, fullFree), /昼休憩/);
+});
+test("overlapping teams report solo periods separately without assigning solo instructions to everyone", () => {
+  const duty = { A: [range("08:00", "12:00")], B: [range("10:00", "12:00")] };
+  const participation = { A: duty.A, B: duty.B };
+  const plan = context.createUnifiedPlan([], ["A", "B"], [{ ...block, start: "08:00", end: "12:00", participation }],
+    "", "B", false, "", "direct", duty);
+  const groups = context.messageGroups({ p: plan });
+  const messageFor = name => context.buildGroupMessage(groups.find(group => group.recipients.includes(name)), "2026-11-04");
+  assert.match(messageFor("A"), /一人で作業する時間帯は、ご本人が報告/);
+  assert.doesNotMatch(messageFor("B"), /一人で作業する時間帯/);
+  assert.match(messageFor("A"), /連絡係はB/);
+});
+
 test("time candidates exclude noon breaks and retain later departure for each participant", () => {
   assert.deepEqual(plain(availability().candidates), [range("08:00", "12:00"), range("13:00", "16:00"),
     { ...range("08:00", "16:00"), through: true }]);

@@ -5,7 +5,7 @@ import { hasSession, login } from "/photos/auth.js?v=20261029-2";
 import { formatLocalYmd, parseDateInputLocal } from "/common/date-utils.js?v=1";
 import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261201-task-memo-1";
 import { loadPlanWorkers } from "/common/work-plan-form.js?v=20261104-modal-1";
-import { communicationIssues, messageGroups, buildGroupMessage, checkMessageGroup, groupCommunicationState, recordGroupCopy, formatPlanBlockTime } from "./message-plan.js?v=20261217-through-display-1";
+import { communicationIssues, messageGroups, buildGroupMessage, checkMessageGroup, groupCommunicationState, recordGroupCopy, formatPlanBlockTime } from "./message-plan.js?v=20261218-individual-1";
 import { initLineMessaging, decorateLineCards, refreshLineState, renderTemplateRecipients, loadTemplateHistory } from "./line.js?v=20261217-confirm-notify-2";
 import { saveApiRequest } from "/common/save/api.js";
 

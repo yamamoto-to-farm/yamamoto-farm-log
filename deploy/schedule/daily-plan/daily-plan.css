@@ -21,7 +21,7 @@
 .saved-plan { border-bottom: 1px solid #e2e8f0; padding: 12px 0; overflow-wrap: anywhere; }
 .saved-plan h3 { font-size: 16px; margin: 0 0 8px; }
 .saved-plan p { margin: 6px 0; }
-#status.error { color: #b91c1c; }
+#status.error, #form-status.error { color: #b91c1c; }
 .worker-selection-note { margin: 6px 0; max-width: 240px; font-size: 12px; color: #64748b; overflow-wrap: anywhere; white-space: pre-line; }
 #participant-kind.warning { color: #b45309; }
 .work-time-candidates { margin: 10px 0; overflow-wrap: anywhere; }
@@ -31,3 +31,9 @@
 #plan-form .plan-toggle { white-space: normal; text-align: left; }
 #plan-form .plan-toggle[aria-pressed="true"] { background: #2256a5; border-color: #2256a5; color: #fff; }
 #plan-form .plan-toggle:focus-visible { outline: 2px solid #2256a5; outline-offset: 3px; }
+#plan-form > fieldset { border: 0; padding: 0; }
+.personal-times { border-top: 1px solid #e2e8f0; padding: 10px 0; }
+.personal-time-row { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.personal-time-row label { flex: 1 1 120px; }
+.plan-options { margin: 16px 0; }
+.plan-options label { display: block; margin: 12px 0; }

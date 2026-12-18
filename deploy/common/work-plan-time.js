@@ -98,6 +98,35 @@ export function participationForWork(block, names, availability, hasFamily = fal
   }
   return participation;
 }
+export function individualWorkParticipation(windows, names, attendance, availability) {
+  const result = {};
+  for (const name of names) {
+    const ranges = windows[name];
+    if (!Array.isArray(ranges) || !ranges.length || ranges.some(range => !validTimeRange(range))) {
+      throw new Error(`${name}の参加開始・終了時刻を入力してください。`);
+    }
+    const ordered = [...ranges].sort((a, b) => a.start.localeCompare(b.start));
+    if (ordered.some((range, index) => index && ordered[index - 1].end > range.start)) {
+      throw new Error(`${name}の参加時間が重複しています。`);
+    }
+    if (ordered.some(range => !attendance[name]?.some(shift => shift.start <= range.start && range.end <= shift.end))) {
+      throw new Error(`${name}の参加時間が勤務時間外です。`);
+    }
+    if (ordered.some(range => !availability.shifts[name].some(shift => shift.start <= range.start && range.start < shift.end)
+      || !availability.shifts[name].some(shift => shift.start < range.end && range.end <= shift.end))) {
+      throw new Error(`${name}の参加開始・終了が昼休憩中です。`);
+    }
+    const participation = intersectTimeRanges(ordered, availability.shifts[name]);
+    if (!participation.length || ordered.some(range => !intersectTimeRanges([range], availability.shifts[name]).length)) {
+      throw new Error(`${name}の参加時間が昼休憩中です。`);
+    }
+    if (intersectTimeRanges(participation, availability.occupiedByPerson[name]).length) {
+      throw new Error(`${name}の参加時間が別作業と重なっています。`);
+    }
+    result[name] = participation;
+  }
+  return result;
+}
 export function validTimeMap(value) {
   return value && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).length > 0 && Object.values(value).every(ranges => Array.isArray(ranges) && ranges.length > 0
