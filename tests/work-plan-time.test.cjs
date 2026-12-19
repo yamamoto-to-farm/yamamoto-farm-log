@@ -47,6 +47,24 @@ test("individual times allow a handover and reject breaks, shift violations and 
     { A: [range("08:00", "12:00"), range("13:00", "16:00")] });
   assert.throws(() => context.individualWorkParticipation({ A: [range("12:15", "15:00")] }, ["A"], full, fullFree), /昼休憩/);
 });
+test("base work time initializes each person's free slots, not the whole team's common slots", () => {
+  const duty = { A: [range("08:30", "15:00")], B: [range("09:00", "16:00")] };
+  const other = { names: ["A"], off: false, blocks: [{
+    ...block, start: "08:30", end: "10:00", participation: { A: [range("08:30", "10:00")] },
+  }] };
+  const free = context.availableWorkTimes(["A", "B"], duty, { other }, "", [], 60);
+  assert.deepEqual(plain(context.freeParticipationForWork(range("09:00", "12:00"), ["A", "B"], free)), {
+    A: [range("10:00", "12:00")], B: [range("09:00", "12:00")],
+  });
+  assert.deepEqual(plain(context.freeParticipationForWork(range("08:30", "16:00"), ["A", "B"], free)), {
+    A: [range("10:00", "12:00"), range("13:00", "15:00")],
+    B: [range("09:00", "12:00"), range("13:00", "16:00")],
+  });
+  assert.deepEqual(plain(context.freeParticipationForWork(range("08:30", "09:00"), ["A", "B"], free)), { A: [], B: [] });
+  const editing = context.availableWorkTimes(["A", "B"], duty, { other }, "other", [], 60);
+  assert.equal(context.freeParticipationForWork(range("08:30", "12:00"), ["A"], editing).A[0].start, "08:30");
+  assert.throws(() => context.freeParticipationForWork(range("", ""), ["A"], free), /作業全体/);
+});
 test("overlapping teams report solo periods separately without assigning solo instructions to everyone", () => {
   const duty = { A: [range("08:00", "12:00")], B: [range("10:00", "12:00")] };
   const participation = { A: duty.A, B: duty.B };

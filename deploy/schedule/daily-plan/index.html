@@ -6,7 +6,7 @@
   <title>作業予定の追加・編集 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
   <link rel="stylesheet" href="/common/filter.css?v=1">
-  <link rel="stylesheet" href="./daily-plan.css?v=20261218-task-editor-1">
+  <link rel="stylesheet" href="./daily-plan.css?v=20261219-cards-1">
   <link rel="stylesheet" href="/common/css/work-plan-form.css?v=20261105-task-2">
   <link rel="stylesheet" href="/common/css/recent-pages.css?v=20261105-layout-1">
   <script type="module" src="/common/help.js?v=20261106-1"></script>
@@ -32,8 +32,13 @@
     <section class="card">
       <h2 class="section-title">この日の保存済み予定</h2>
       <p id="unplanned-parts" class="plan-note" role="status"></p>
+      <div class="plan-actions saved-disclosures">
+        <button id="open-plans" type="button" class="secondary-btn" disabled>すべて開く</button>
+        <button id="close-plans" type="button" class="secondary-btn" disabled>すべて閉じる</button>
+      </div>
       <div id="saved-plans"></div>
-      <button id="continue-team" type="button" class="primary-btn" disabled>続けて作業予定を追加</button>
+      <p class="plan-note">LINE受付済みは配達・既読の保証ではありません。</p>
+      <button id="continue-team" type="button" class="primary-btn" disabled>＋作業を追加</button>
     </section>
     <section class="card">
       <h2 class="section-title">作業を追加・編集</h2>
@@ -54,6 +59,7 @@
             <option value="single">④パート１人</option>
           </select></label>
           </div>
+          <div id="plan-basics"></div>
           <button id="select-workers" type="button" class="secondary-btn">作業者を選択</button>
           <div id="plan-workers" class="info-block">未選択</div>
           <p id="participant-kind" class="plan-note" role="status">作業者を選択してください。</p>
@@ -90,6 +96,6 @@
       <a class="secondary-btn" href="/index.html">トップへ戻る</a>
     </div>
   </main>
-  <script type="module" src="./daily-plan.js?v=20261218-task-editor-1"></script>
+  <script type="module" src="./daily-plan.js?v=20261219-cards-1"></script>
 </body>
 </html>

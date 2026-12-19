@@ -5,7 +5,7 @@ import { formatLocalYmd, parseDateInputLocal } from "/common/date-utils.js?v=1";
 import { loadPlanWorkers, openPlanTaskModal, resolveShiftWorker as resolveWorker } from "/common/work-plan-form.js?v=20261106-diary-time-1";
 import { openWorkerSelectModal } from "/common/filter/filter-worker.js?v=20261104-work-1";
 import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261201-task-memo-1";
-import { availableWorkTimes, participationForWork, individualWorkParticipation, mergeTimeRanges, validTimeRange } from "/common/work-plan-time.js?v=20261218-individual-1";
+import { availableWorkTimes, participationForWork, individualWorkParticipation, freeParticipationForWork, mergeTimeRanges, validTimeRange } from "/common/work-plan-time.js?v=20261219-free-times-1";
 import { hasSession, login, ensureToken } from "/photos/auth.js?v=20261029-2";
 import { config } from "/photos/config.js";
 import { openFieldModal } from "/common/filter/filter-field.js?v=1";
@@ -102,13 +102,15 @@ function blockAvailability(index) {
 function blockFamily(block) {
   return (block.companions || selectedFamily).filter(name => selectedFamily.includes(name));
 }
-function initializeWorkTime() {
+function initializeWorkTime(reset = false) {
   if (!selectedParts.length || !shiftReady || !record) return;
   if (!legacyEditing) {
     const block = blocks[0];
+    if (!validTimeRange(block)) return;
+    const free = freeParticipationForWork(block, selectedParts, blockAvailability(0));
     block.windows ||= {};
-    for (const [name, ranges] of Object.entries(attendanceForSelection())) {
-      if (!block.windows[name]) block.windows[name] = structuredClone(block.participation?.[name] || ranges);
+    for (const [name, ranges] of Object.entries(free)) {
+      if (reset || !Object.hasOwn(block.windows, name)) block.windows[name] = structuredClone(ranges);
     }
     return;
   }
@@ -219,6 +221,13 @@ function renderWorkers() {
 function renderBlocks() {
   if (!legacyEditing) {
     const block = blocks[0];
+    el("plan-basics").hidden = false;
+    el("plan-basics").innerHTML = `<label>作業内容 <input class="form-input" data-block="0" data-key="task" value="${escape(block.task)}" maxlength="200"></label>
+      <button type="button" class="secondary-btn" data-task="0">作業を選択</button>
+      <h3>作業全体の時間</h3><div class="personal-time-row">
+        <label>開始 <input type="time" class="form-input" data-block="0" data-key="start" value="${escape(block.start)}"></label>
+        <label>終了 <input type="time" class="form-input" data-block="0" data-key="end" value="${escape(block.end)}"></label>
+      </div>`;
     let timeWarning = "";
     if (selectedParts.length && shiftReady) {
       try {
@@ -230,22 +239,29 @@ function renderBlocks() {
     }
     const times = selectedParts.map(name => {
       const ranges = block.windows?.[name] || [];
+      const duty = attendanceForSelection()[name];
+      const assigned = record ? workerAssignments(name, record.data.plans).filter(item => item.id !== editingId) : [];
       return `<div class="personal-times"><strong>${escape(name)}</strong>
+        <p class="plan-note">勤務：${duty?.length ? duty.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("／") : "シフト未読込"}</p>
+        ${assigned.length ? `<p class="plan-note">他の予定：${assigned.map(item => `${escape(item.task)} ${item.start && item.end ? `${escape(item.start)}〜${escape(item.end)}` : "時間未指定"}`).join("／")}</p>` : ""}
         ${ranges.map((range, index) => `<div class="personal-time-row">
           <label>開始 <input type="time" class="form-input" data-person="${escape(name)}" data-range="${index}" data-edge="start" value="${escape(range.start)}"></label>
           <label>終了 <input type="time" class="form-input" data-person="${escape(name)}" data-range="${index}" data-edge="end" value="${escape(range.end)}"></label>
           ${ranges.length > 1 ? `<button type="button" class="secondary-btn" data-remove-person="${escape(name)}" data-range="${index}">削除</button>` : ""}
         </div>`).join("")}
-        ${ranges.length ? `<button type="button" class="secondary-btn" data-add-person="${escape(name)}">＋時間帯</button>` : "<p>シフトを読み込んでください。</p>"}
+        ${!shiftReady ? "<p>シフトを読み込んでください。</p>" : !validTimeRange(block) ? "<p>作業全体の開始・終了を指定してください。</p>"
+          : !ranges.length ? '<p class="plan-note warning">参加できる時間なし。作業者か作業時間を変更してください。</p>' : ""}
+        <button type="button" class="secondary-btn" data-add-person="${escape(name)}">＋時間帯</button>
       </div>`;
     }).join("");
     el("plan-blocks").innerHTML = `<div class="plan-block">
-      <label>作業内容 <input class="form-input" data-block="0" data-key="task" value="${escape(block.task)}" maxlength="200"></label>
-      <button type="button" class="secondary-btn" data-task="0">作業内容を選択</button>
-      ${selectedParts.length ? `<h3>パートの参加時間</h3><p class="plan-note">シフトを初期値にします。昼休憩は自動で除きます。</p>${timeWarning ? `<p class="plan-note warning">${escape(timeWarning)}</p>` : ""}${times}` : ""}
-      ${selectedFamily.length || !selectedParts.length ? `${selectedFamily.length ? '<p class="plan-note">家族は作業全体の時間で表示されます。</p>' : ""}
-        <label>作業全体の開始 <input type="time" class="form-input" data-block="0" data-key="start" value="${escape(block.start)}"></label>
-        <label>作業全体の終了 <input type="time" class="form-input" data-block="0" data-key="end" value="${escape(block.end)}"></label>` : ""}
+      ${selectedParts.length || selectedFamily.length ? `<h3>各人の参加時間</h3>` : ""}
+      ${selectedParts.length ? `<p class="plan-note">作業時間とシフトの重なる時間から、昼休憩・他の予定を除いて設定します。</p>
+        <button type="button" class="secondary-btn" data-reset-times>作業時間から参加時間を再設定</button>
+        <p class="plan-note">個別に調整した時間は、自動では上書きしません。</p>${timeWarning ? `<p class="plan-note warning">${escape(timeWarning)}</p>` : ""}` : ""}
+      ${selectedFamily.map(name => `<p>${escape(name)}：${validTimeRange(block) ? `${escape(block.start)}〜${escape(block.end)}` : "時間未指定"}（作業全体）</p>`).join("")}
+      ${times}
+      <h3>圃場・集合場所</h3>
       <div class="plan-actions"><button type="button" class="secondary-btn plan-toggle" data-shed="0" aria-pressed="${Boolean(block.shed)}">作業場集合</button>
       <button type="button" class="secondary-btn" data-field="0">圃場を追加（複数可）</button></div>
       <div>${block.fields.map((field, target) => `<button type="button" class="secondary-btn" data-remove-field="0" data-field-index="${target}">${escape(field)} ×</button>`).join("")}</div>
@@ -253,6 +269,8 @@ function renderBlocks() {
     </div>`;
     return;
   }
+  el("plan-basics").hidden = true;
+  el("plan-basics").innerHTML = "";
   el("plan-blocks").innerHTML = blocks.map((block, index) => {
     const family = blockFamily(block);
     const mixed = selectedParts.length > 0 && family.length > 0;
@@ -424,9 +442,35 @@ function renderCommunicationHistory() {
     </article>`;
   }).join("") : "<p>連絡の控えはありません。</p>";
 }
-function renderSaved() {
+const formatRanges = ranges => ranges.length
+  ? ranges.map(range => `${range.start}〜${range.end}`).join("／") : "時間未指定";
+const blockLocation = block => [
+  ...(block.shed ? ["作業場集合"] : []), ...(block.fields || (block.field ? [block.field] : [])),
+].join("・") || "場所未指定";
+function savedBlockHtml(plan, block) {
+  const workers = [...new Set([...plan.names, ...(block.companions || [])])];
+  const groups = new Map();
+  for (const name of workers) {
+    const ranges = block.participation?.[name] || (validTimeRange(block) ? [{ start: block.start, end: block.end }] : []);
+    const label = formatRanges(ranges);
+    if (!groups.has(label)) groups.set(label, []);
+    groups.get(label).push(name);
+  }
+  return `${plan.blocks.length > 1 ? `<h4>${escape(block.task)}｜${escape(validTimeRange(block) ? `${block.start}〜${block.end}` : "時間未指定")}</h4>
+    <p>${escape(blockLocation(block))}</p>` : ""}
+    ${groups.size === 1 ? `<p>担当：${escape(workers.join("・"))}</p><p>全員 ${escape([...groups.keys()][0])}</p>`
+      : `<dl class="saved-participation">${[...groups].map(([time, names]) =>
+        `<div><dt>${escape(names.join("・"))}</dt><dd>${escape(time)}</dd></div>`).join("")}</dl>`}
+    ${block.memo ? `<p class="saved-memo">メモ：${escape(block.memo)}</p>` : ""}`;
+}
+function renderSaved(expandedId = null) {
   renderUnplannedParts();
-  const plans = Object.entries(record.data.plans);
+  const openIds = new Set([...el("saved-plans").querySelectorAll("details[data-plan-card][open]")]
+    .map(card => card.dataset.planCard));
+  const plans = Object.entries(record.data.plans).sort(([, a], [, b]) =>
+    (a.blocks.map(block => block.start || "99:99").sort()[0] || "99:99")
+      .localeCompare(b.blocks.map(block => block.start || "99:99").sort()[0] || "99:99"));
+  el("open-plans").disabled = el("close-plans").disabled = !plans.length;
   el("saved-plans").innerHTML = plans.length ? plans.map(([id, plan]) => {
     const participants = [...new Set([...plan.names, ...plan.blocks.flatMap(block => block.companions || [])])];
     const sent = hasSentCommunication(id, plan);
@@ -436,23 +480,35 @@ function renderSaved() {
       && item.status === "sent" && item.plan_revision === plan.updated_at).flatMap(item => item.recipients));
     const acceptedCount = recipients.filter(name => accepted.has(name)).length;
     const sentLabel = acceptedCount > 0 && acceptedCount < recipients.length
-      ? `一部LINE受付済み（${acceptedCount}/${recipients.length}名・配達未確認）` : "送信済み（LINE受付・配達未確認）";
-    return `<article class="saved-plan"><h3>${escape(plan.blocks.length === 1 ? plan.blocks[0].task : "作業予定（複数作業）")}</h3>
-      <p>作業者：${escape(participants.join("・"))}</p>
-      ${hasRecipients || plan.last_communication ? `<p class="plan-note">${plan.last_communication ? `${plan.last_communication.status === "sent" ? sentLabel : "連絡用にコピー済み"}${plan.communication_changed ? "・連絡後に変更あり" : ""}` : "連絡前"}</p>` : ""}
+      ? `一部LINE受付済み（${acceptedCount}/${recipients.length}名）` : "LINE受付済み";
+    const changed = plan.last_communication && plan.communication_changed;
+    const label = changed ? "再連絡が必要" : plan.last_communication
+      ? plan.last_communication.status === "sent" ? sentLabel : "コピー済み" : "連絡前";
+    const first = plan.blocks[0];
+    const time = plan.blocks.map(block => block.start).filter(Boolean).sort()[0];
+    const end = plan.blocks.map(block => block.end).filter(Boolean).sort().at(-1);
+    const locations = [...new Set(plan.blocks.map(blockLocation))].join("／");
+    return `<details class="saved-plan${plan.off ? " saved-plan--off" : ""}" data-plan-card="${escape(id)}"${id === expandedId || openIds.has(id) ? " open" : ""}>
+      <summary><span class="saved-heading">${escape(time && end ? `${time}〜${end}` : "時間未指定")}　${escape(plan.blocks.length === 1 ? first.task : "作業予定（複数作業）")}</span>
+        ${plan.off ? '<span class="plan-badge plan-badge--warning">中止</span>' : ""}
+        ${hasRecipients || plan.last_communication ? `<span class="plan-badge${changed ? " plan-badge--warning" : plan.last_communication?.status === "sent" ? " plan-badge--sent" : ""}">${escape(label)}</span>` : ""}
+        <span class="saved-overview">${escape(locations)}｜${escape(participants.length > 4 ? `${participants.length}人` : participants.join("・"))}</span>
+      </summary><div class="saved-content">
+      ${changed ? '<p class="plan-note warning">連絡後に変更あり・現在の予定を再連絡してください。</p>' : ""}
       ${plan.off ? `<p>中止${plan.off_reason ? `：${escape(plan.off_reason)}` : ""}</p>` : ""}
-      ${plan.blocks.map(block => `<p>${block.start && block.end ? `作業全体：${escape(block.start)}〜${escape(block.end)}　` : ""}${escape(block.task)}${block.fields?.length || block.field ? `｜${escape((block.fields || [block.field]).join("・"))}` : ""}${block.shed ? "（作業場集合）" : ""}</p>${block.memo ? `<p style="white-space:pre-wrap">作業全体のメモ：${escape(block.memo)}</p>` : ""}
-        ${Object.entries(block.participation || {}).map(([name, ranges]) => `<p class="plan-note">${escape(name)} 参加：${ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("／")}</p>`).join("")}`).join("")}
+      ${plan.blocks.map(block => savedBlockHtml(plan, block)).join("")}
       ${plan.memo ? `<p style="white-space:pre-wrap">予定全体のメモ：${escape(plan.memo)}</p>` : ""}
       <div class="plan-actions"><button type="button" class="secondary-btn" data-edit="${escape(id)}">編集</button>
+        ${hasRecipients ? `<a class="secondary-btn" href="/admin/message/index.html?date=${loadedDate}">連絡文を開く</a>` : ""}
+        <details class="saved-options"><summary>その他</summary><div class="plan-actions">
         <button type="button" class="secondary-btn" data-off="${escape(id)}">${plan.off ? "中止を解除" : "中止にする"}</button>
         <button type="button" class="secondary-btn" data-delete="${escape(id)}"${sent ? " disabled" : ""}>削除</button>
-        ${hasRecipients ? `<a class="secondary-btn" href="/admin/message/index.html?date=${loadedDate}">連絡文を開く</a>` : ""}</div>
-    </article>`;
+        </div></details></div></div>
+    </details>`;
   }).join("") : "<p>この日の予定は保存されていません。</p>";
   renderCommunicationHistory();
 }
-async function loadDay(preferredId = null) {
+async function loadDay(preferredId = null, expandedId = null) {
   const current = ++sequence;
   ++shiftSequence;
   const date = el("plan-date").value;
@@ -464,6 +520,7 @@ async function loadDay(preferredId = null) {
   el("saved-plans").replaceChildren();
   el("saved-plans").inert = true;
   el("continue-team").disabled = true;
+  el("open-plans").disabled = el("close-plans").disabled = true;
   el("communication-history").replaceChildren();
   el("shift-state").textContent = shiftReady
     ? `${shiftDescription()}（読み込み済み）` : "";
@@ -487,7 +544,7 @@ async function loadDay(preferredId = null) {
     workerMaster = workers;
     record = result;
     clearForm();
-    renderSaved();
+    renderSaved(expandedId);
     el("saved-plans").inert = false;
     el("plan-inputs").disabled = false;
     el("continue-team").disabled = false;
@@ -504,8 +561,8 @@ async function saveRequest(request) {
   busy = true;
   el("page-area").inert = true;
   try {
-    await writeWorkPlan({ date: loadedDate, revision: record.revision, ...request });
-    await loadDay();
+    const result = await writeWorkPlan({ date: loadedDate, revision: record.revision, ...request });
+    await loadDay(null, request.operation === "delete" ? null : result?.id || request.id);
     notice(record ? "予定を保存しました。" : "保存済みですが、再取得できません。再読み込みしてください。", !record);
     await showSaveResult(record ? "予定を保存しました。" : "保存済みですが、再取得できません。再読み込みしてください。");
   } catch (error) {
@@ -678,6 +735,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     openWorkerSelectModal({ workers, descriptions, title: "作業者の選択", single: legacyEditing && mode === "single",
       selected: [...selectedFamily, ...selectedParts].filter(name => workers.some(worker => worker.display === name)),
       onApply: async names => {
+        if (current !== sequence || selectedDate !== loadedDate || !record) return;
         selectedFamily = names.filter(name => family.some(worker => worker.display === name));
         selectedParts = names.filter(name => parts.some(worker => worker.display === name));
         blocks.forEach(block => {
@@ -720,7 +778,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     previousKind = el("plan-kind").value;
   };
   el("add-block").onclick = () => { blocks.push(newBlock()); initializeWorkTime(); renderBlocks(); };
-  el("plan-blocks").oninput = event => {
+  el("plan-basics").oninput = el("plan-blocks").oninput = event => {
     const { person, range, edge } = event.target.dataset;
     if (person && edge && blocks[0].windows?.[person]?.[Number(range)]) {
       blocks[0].windows[person][Number(range)][edge] = event.target.value;
@@ -730,13 +788,29 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (!blocks[index] || !event.target.dataset.key) return;
     blocks[index][event.target.dataset.key] = event.target.type === "checkbox" ? event.target.checked : event.target.value;
   };
-  el("plan-blocks").onchange = event => {
-    if (["start", "end"].includes(event.target.dataset.key)) renderBlocks();
+  el("plan-basics").onchange = el("plan-blocks").onchange = event => {
+    if (["start", "end"].includes(event.target.dataset.key)) {
+      try { initializeWorkTime(); }
+      catch (error) { console.error("[daily-plan] time initialization failed", error); notice(error.message, true); }
+      renderBlocks();
+    }
   };
-  el("plan-blocks").onclick = event => {
+  el("plan-basics").onclick = el("plan-blocks").onclick = event => {
+    if (event.target.closest("[data-reset-times]")) {
+      try {
+        if (!validTimeRange(blocks[0])) throw new Error("作業全体の開始・終了を指定してください。");
+        if (!shiftReady) throw new Error("シフトを読み込んでください。");
+        if (blocks[0].windows && !confirm("各人の参加時間を作業時間・シフト・他の予定から再設定します。個別の調整を上書きしますか？")) return;
+        initializeWorkTime(true);
+        renderBlocks();
+        notice("参加時間を再設定しました。参加できる時間がない人は、作業者か作業時間を変更してください。");
+      } catch (error) { console.error("[daily-plan] time reset failed", error); notice(error.message, true); }
+      return;
+    }
     const addPerson = event.target.closest("[data-add-person]");
     if (addPerson) {
-      blocks[0].windows[addPerson.dataset.addPerson].push({ start: "", end: "" });
+      blocks[0].windows ||= {};
+      (blocks[0].windows[addPerson.dataset.addPerson] ||= []).push({ start: "", end: "" });
       renderBlocks();
       return;
     }
@@ -767,7 +841,8 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (task) openPlanTaskModal({ selected: blocks[Number(task.dataset.task)].task, onSelect: value => {
       blocks[Number(task.dataset.task)].task = value === "__custom__" ? "" : value;
       renderBlocks();
-      if (value === "__custom__") el("plan-blocks").querySelector(`[data-block="${task.dataset.task}"][data-key="task"]`).focus();
+      if (value === "__custom__") el(legacyEditing ? "plan-blocks" : "plan-basics")
+        .querySelector(`[data-block="${task.dataset.task}"][data-key="task"]`).focus();
     } });
     const field = event.target.closest("[data-field]");
     if (field) openFieldModal({ mode: "select", selectWithConfirm: true, onSelect: name => {
@@ -803,6 +878,11 @@ window.addEventListener("DOMContentLoaded", async () => {
   };
   el("load-shift").onclick = loadShift;
   el("refresh-shift").onclick = refreshShift;
+  for (const [id, open] of [["open-plans", true], ["close-plans", false]]) {
+    el(id).onclick = () => {
+      el("saved-plans").querySelectorAll("details[data-plan-card]").forEach(card => { card.open = open; });
+    };
+  }
   el("plan-form").onsubmit = async event => {
     event.preventDefault();
     try {
@@ -823,14 +903,12 @@ window.addEventListener("DOMContentLoaded", async () => {
           if (legacyEditing) {
             block.participation = participationForWork(block, selectedParts, blockAvailability(index), blockFamily(block).length > 0);
           } else {
+            if (!validTimeRange(block)) throw new Error("作業全体の開始・終了を指定してください。");
             block.participation = individualWorkParticipation(block.windows || {}, selectedParts,
               attendanceForSelection(), blockAvailability(index));
             const ranges = Object.values(block.participation).flat();
-            if (!selectedFamily.length) {
-              block.start = ranges.map(range => range.start).sort()[0];
-              block.end = ranges.map(range => range.end).sort().at(-1);
-            } else if (!validTimeRange(block) || ranges.some(range => range.start < block.start || range.end > block.end)) {
-              throw new Error("家族を含む作業全体の時間を入力し、パートの参加時間をその範囲内にしてください。");
+            if (ranges.some(range => range.start < block.start || range.end > block.end)) {
+              throw new Error("参加時間は作業全体の時間内にしてください。全体時間を変更した場合は参加時間を再設定できます。");
             }
           }
         });

@@ -127,6 +127,11 @@ export function individualWorkParticipation(windows, names, attendance, availabi
   }
   return result;
 }
+export function freeParticipationForWork(block, names, availability) {
+  if (!validTimeRange(block)) throw new Error("作業全体の開始・終了を指定してください。");
+  return Object.fromEntries(names.map(name => [name, subtractTimeRanges(
+    intersectTimeRanges([block], availability.shifts[name]), availability.occupiedByPerson[name])]));
+}
 export function validTimeMap(value) {
   return value && typeof value === "object" && !Array.isArray(value)
     && Object.keys(value).length > 0 && Object.values(value).every(ranges => Array.isArray(ranges) && ranges.length > 0

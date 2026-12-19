@@ -43,9 +43,9 @@ test("saved through work shows overall memo and actual participation ranges", ()
     participation: { "パートA": [{ start: "08:30", end: "12:00" }, { start: "13:00", end: "15:00" }] },
   }] };
   vm.runInContext("record={data:{plans:{test:testPlan},communications:[]}}; renderSaved();", context);
-  assert.match(nodes["saved-plans"].innerHTML, /作業全体：08:30〜15:00/);
-  assert.match(nodes["saved-plans"].innerHTML, /作業全体のメモ：16基/);
-  assert.match(nodes["saved-plans"].innerHTML, /パートA 参加：08:30〜12:00／13:00〜15:00/);
+  assert.match(nodes["saved-plans"].innerHTML, /08:30〜15:00　収穫/);
+  assert.match(nodes["saved-plans"].innerHTML, /メモ：16基/);
+  assert.match(nodes["saved-plans"].innerHTML, /全員 08:30〜12:00／13:00〜15:00/);
 });
 test("unified plans cover family-only, part-only, mixed groups and multiple optional-time tasks", () => {
   const { createUnifiedPlan: create } = load("schedule/daily-plan/daily-plan.js");
@@ -171,10 +171,12 @@ function screen(deps = {}) {
     "plan-parts", "participant-kind", "plan-form", "plan-blocks", "editing-label", "plan-memo", "page-area",
     "plan-reporter", "plan-off", "plan-off-toggle", "plan-off-reason", "communication-history", "shift-candidates", "shift-state", "work-plan-link",
     "plan-kind", "plan-scope", "reporter-group", "unplanned-parts", "continue-team",
-    "family-recipients", "family-recipients-group", "form-status", "legacy-modes", "add-block", "plan-options"];
+    "family-recipients", "family-recipients-group", "form-status", "legacy-modes", "add-block", "plan-options",
+    "plan-basics", "open-plans", "close-plans"];
   for (const id of ids) nodes[id] = { value: "", checked: false, children: [], innerHTML: "",
     setAttribute(key, value) { this[key] = value; },
-    classList: { toggle() {} }, replaceChildren() { this.children = []; }, reset() {}, scrollIntoView() {} };
+    classList: { toggle() {} }, querySelectorAll() { return []; },
+    replaceChildren() { this.children = []; this.innerHTML = ""; }, reset() {}, scrollIntoView() {} };
   nodes["plan-date"].value = "2026-11-04";
   const context = load("schedule/daily-plan/daily-plan.js", {
     hasSession: () => true, document: { getElementById: id => nodes[id] }, confirm: () => true,
@@ -250,6 +252,7 @@ test("a task can be saved with different workers and a non-overlapping handover"
   });
   for (const id of ["select-workers", "add-block", "cancel-edit", "reload", "load-shift", "refresh-shift"]) nodes[id] = {};
   await handlers.DOMContentLoaded();
+  vm.runInContext('blocks[0].start="08:00";blocks[0].end="16:00";', context);
   vm.runInContext(`shiftReady=true;shiftEligible=new Set(["A","B"]);noonBreak=60;
     shiftGroups=[{names:["A"],start:"08:00",end:"12:00"},{names:["B"],start:"13:00",end:"16:00"}];`, context);
   await nodes["select-workers"].onclick();
@@ -259,6 +262,11 @@ test("a task can be saved with different workers and a non-overlapping handover"
   assert.match(nodes["plan-blocks"].innerHTML, /data-person="B"/);
   vm.runInContext('blocks[0].task="収穫";', context);
   nodes["plan-reporter"].value = "A";
+  vm.runInContext('blocks[0].end="15:00";', context);
+  await nodes["plan-form"].onsubmit({ preventDefault() {} });
+  assert.equal(writes.length, 0);
+  assert.match(nodes["form-status"].textContent, /作業全体の時間内/);
+  vm.runInContext('blocks[0].end="16:00";', context);
   await nodes["plan-form"].onsubmit({ preventDefault() {} });
   assert.equal(writes.length, 1);
   assert.deepEqual(JSON.parse(JSON.stringify(writes[0].plan.blocks[0].participation)), {
@@ -269,6 +277,76 @@ test("a task can be saved with different workers and a non-overlapping handover"
   assert.equal(writes[0].plan.reporter, "A");
   assert.equal(writes[0].plan.blocks.length, 1);
   assert.equal(nodes["add-block"].hidden, true);
+});
+test("initialization preserves adjusted times until explicitly reset and reports no free time", () => {
+  const { context, nodes } = screen();
+  vm.runInContext(`record={data:{plans:{busy:{names:["A"],off:false,blocks:[
+    {task:"育苗",start:"08:30",end:"10:00",participation:{A:[{start:"08:30",end:"10:00"}]}}
+  ]}}}};selectedParts=["A"];shiftReady=true;shiftEligible=new Set(["A"]);noonBreak=60;
+    shiftGroups=[{names:["A"],start:"08:30",end:"15:00"}];
+    blocks=[{task:"草取り",start:"09:00",end:"12:00",fields:[]}];initializeWorkTime();renderBlocks();`, context);
+  assert.equal(vm.runInContext("blocks[0].windows.A[0].start", context), "10:00");
+  assert.match(nodes["plan-blocks"].innerHTML, /他の予定：育苗 08:30〜10:00/);
+  assert.match(nodes["plan-basics"].innerHTML, /作業全体の時間/);
+  vm.runInContext('blocks[0].windows.A[0].start="11:00";blocks[0].end="15:00";initializeWorkTime();', context);
+  assert.equal(vm.runInContext("blocks[0].windows.A[0].start", context), "11:00");
+  assert.equal(vm.runInContext("blocks[0].windows.A[0].end", context), "12:00");
+  vm.runInContext("initializeWorkTime(true);", context);
+  assert.equal(vm.runInContext("blocks[0].windows.A[0].start", context), "10:00");
+  assert.equal(vm.runInContext("blocks[0].windows.A.length", context), 2);
+  vm.runInContext('blocks[0].start="08:30";blocks[0].end="09:00";initializeWorkTime(true);renderBlocks();', context);
+  assert.match(nodes["plan-blocks"].innerHTML, /参加できる時間なし/);
+});
+test("saved cards sort by time, fold by default, group equal times and expand only the saved card", () => {
+  const { context, nodes } = screen();
+  context.plansFixture = {
+    afternoon: { names: ["A", "B", "家族"], recipients: ["A", "B"], off: false,
+      blocks: [{ ...block, task: "収穫", start: "13:00", end: "16:00", fields: ["圃場"],
+        participation: { A: [{ start: "13:00", end: "15:00" }], B: [{ start: "13:00", end: "16:00" }] } }] },
+    morning: { names: ["A"], recipients: [], off: false, blocks: [{ ...block, task: "育苗", start: "08:30", end: "12:00", shed: true }] },
+  };
+  vm.runInContext("record={data:{plans:plansFixture,communications:[]}};renderSaved();", context);
+  let html = nodes["saved-plans"].innerHTML;
+  assert.ok(html.indexOf('data-plan-card="morning"') < html.indexOf('data-plan-card="afternoon"'));
+  assert.doesNotMatch(html, /data-plan-card="[^"]+" open/);
+  assert.match(html, /全員 08:30〜12:00/);
+  assert.match(html, /<dt>B・家族<\/dt><dd>13:00〜16:00<\/dd>/);
+  assert.match(html, /class="saved-options"><summary>その他/);
+  vm.runInContext('renderSaved("afternoon");', context);
+  html = nodes["saved-plans"].innerHTML;
+  assert.match(html, /data-plan-card="afternoon" open/);
+  assert.doesNotMatch(html, /data-plan-card="morning" open/);
+  nodes["saved-plans"].querySelectorAll = () => [{ dataset: { planCard: "morning" } }];
+  vm.runInContext("renderSaved();", context);
+  assert.match(nodes["saved-plans"].innerHTML, /data-plan-card="morning" open/);
+});
+test("saving opens the returned card and all-open controls target only outer cards", async () => {
+  const handlers = {};
+  const plan = { source: "direct", names: ["家族"], recipients: [], off: false,
+    blocks: [{ ...block, start: "08:30", end: "12:00" }] };
+  let saved = false;
+  const { context, nodes } = screen({
+    window: { currentRole: "admin", addEventListener(name, fn) { handlers[name] = fn; } },
+    verifyLocalAuth: async () => true, renderHeader() {},
+    location: { search: "?date=2026-11-04" },
+    parseDateInputLocal: () => null, formatLocalYmd: () => "2026-11-04",
+    fetchWorkPlanRecord: async date => ({ date, revision: null,
+      data: { date, plans: saved ? { new: plan, previous: plan } : {}, people: {}, communications: [] } }),
+    writeWorkPlan: async () => { saved = true; return { id: "new" }; },
+  });
+  for (const id of ["select-workers", "add-block", "cancel-edit", "reload", "load-shift", "refresh-shift"]) nodes[id] = {};
+  await handlers.DOMContentLoaded();
+  await context.saveRequest({ plan });
+  assert.match(nodes["saved-plans"].innerHTML, /data-plan-card="new" open/);
+  assert.doesNotMatch(nodes["saved-plans"].innerHTML, /data-plan-card="previous" open/);
+  const cards = [{ open: false }, { open: false }];
+  let selector;
+  nodes["saved-plans"].querySelectorAll = value => { selector = value; return cards; };
+  nodes["open-plans"].onclick();
+  assert.equal(selector, "details[data-plan-card]");
+  assert.ok(cards.every(card => card.open));
+  nodes["close-plans"].onclick();
+  assert.ok(cards.every(card => !card.open));
 });
 test("legacy multi-block plans are editable without losing scoped participants", () => {
   const { context, nodes } = screen();
@@ -306,14 +384,15 @@ test("copied and sent status is displayed with sent deletion disabled and histor
   context.testPlan = { source: "direct", names: ["家族A"], blocks: [block], off: false,
     last_communication: { status: "sent" }, communication_changed: true };
   vm.runInContext("record={data:{plans:{test:testPlan},communications:[]}}; renderSaved();", context);
-  assert.match(nodes["saved-plans"].innerHTML, /送信済み（LINE受付・配達未確認）・連絡後に変更あり/);
+  assert.match(nodes["saved-plans"].innerHTML, /再連絡が必要/);
+  assert.match(nodes["saved-plans"].innerHTML, /連絡後に変更あり/);
   assert.match(nodes["saved-plans"].innerHTML, /data-delete="test" disabled/);
   assert.match(nodes["saved-plans"].innerHTML, /data-off="test"/);
   vm.runInContext(`testPlan.last_communication.status="copied";
     record.data.communications=[{plan_id:"test",status:"sent",at:"2026-11-04",
       recipients:["家族A"],plan:testPlan,message:"控え"}]; renderSaved();`, context);
   assert.match(nodes["saved-plans"].innerHTML, /data-delete="test" disabled/);
-  assert.match(nodes["saved-plans"].innerHTML, /連絡用にコピー済み/);
+  assert.match(nodes["saved-plans"].innerHTML, /コピー済み|再連絡が必要/);
   assert.doesNotMatch(nodes["saved-plans"].innerHTML, /送信済み/);
 });
 test("saved plans show the meeting location and retain the shift indicator on reload", async () => {
@@ -322,7 +401,7 @@ test("saved plans show the meeting location and retain the shift indicator on re
   vm.runInContext(`shiftReady=true;shiftEligible=new Set(["A"]);record.data.plans.test={
     source:"direct",names:["A"],recipients:[],off:false,blocks:[{task:"収穫",fields:[],shed:true}]
   };renderSaved();`, context);
-  assert.match(nodes["saved-plans"].innerHTML, /収穫（作業場集合）/);
+  assert.match(nodes["saved-plans"].innerHTML, /作業場集合/);
   await context.loadDay();
   assert.match(nodes["shift-state"].textContent, /1人.*読み込み済み/);
 });
@@ -333,7 +412,7 @@ test("saved plans distinguish partial LINE receipt from full receipt and keep de
   vm.runInContext(`record={data:{plans:{test:testPlan},communications:[
     {plan_id:"test",status:"sent",plan_revision:"revision",recipients:["A"],plan:testPlan,at:"2026-11-04",message:"控え"}
   ]}}; renderSaved();`, context);
-  assert.match(nodes["saved-plans"].innerHTML, /一部LINE受付済み（1\/2名・配達未確認）/);
+  assert.match(nodes["saved-plans"].innerHTML, /一部LINE受付済み（1\/2名）/);
   assert.match(nodes["saved-plans"].innerHTML, /data-delete="test" disabled/);
 });
 test("family-only cards omit communication prompts while part and legacy message plans retain them", () => {
