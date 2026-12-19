@@ -5,7 +5,7 @@ import { formatLocalYmd, parseDateInputLocal } from "/common/date-utils.js?v=1";
 import { loadPlanWorkers, openPlanTaskModal, resolveShiftWorker as resolveWorker } from "/common/work-plan-form.js?v=20261106-diary-time-1";
 import { openWorkerSelectModal } from "/common/filter/filter-worker.js?v=20261104-work-1";
 import { fetchWorkPlanRecord, writeWorkPlan } from "/diary/planned-work.js?v=20261201-task-memo-1";
-import { availableWorkTimes, participationForWork, individualWorkParticipation, freeParticipationForWork, mergeTimeRanges, validTimeRange } from "/common/work-plan-time.js?v=20261219-free-times-1";
+import { availableWorkTimes, participationForWork, individualWorkParticipation, freeParticipationForWork, mergeTimeRanges, validTimeRange } from "/common/work-plan-time.js?v=20261219-break-free-1";
 import { hasSession, login, ensureToken } from "/photos/auth.js?v=20261029-2";
 import { config } from "/photos/config.js";
 import { openFieldModal } from "/common/filter/filter-field.js?v=1";
@@ -87,7 +87,6 @@ let shiftSequence = 0;
 let busy = false;
 let shiftGroups = [];
 let inputScope = "family";
-let noonBreak = null;
 let savedAttendance = {};
 let legacyEditing = false;
 const attendanceForSelection = () => Object.fromEntries(selectedParts.map(name => {
@@ -97,7 +96,7 @@ const attendanceForSelection = () => Object.fromEntries(selectedParts.map(name =
 }));
 function blockAvailability(index) {
   return availableWorkTimes(selectedParts, attendanceForSelection(), record.data.plans, editingId,
-    blocks.filter((_, other) => other !== index), noonBreak);
+    blocks.filter((_, other) => other !== index));
 }
 function blockFamily(block) {
   return (block.companions || selectedFamily).filter(name => selectedFamily.includes(name));
@@ -256,7 +255,7 @@ function renderBlocks() {
     }).join("");
     el("plan-blocks").innerHTML = `<div class="plan-block">
       ${selectedParts.length || selectedFamily.length ? `<h3>各人の参加時間</h3>` : ""}
-      ${selectedParts.length ? `<p class="plan-note">作業時間とシフトの重なる時間から、昼休憩・他の予定を除いて設定します。</p>
+      ${selectedParts.length ? `<p class="plan-note">作業時間とシフトの重なる時間から、他の予定を除いて設定します。休憩は自動で分割せず、現場で調整します。</p>
         <button type="button" class="secondary-btn" data-reset-times>作業時間から参加時間を再設定</button>
         <p class="plan-note">個別に調整した時間は、自動では上書きしません。</p>${timeWarning ? `<p class="plan-note warning">${escape(timeWarning)}</p>` : ""}` : ""}
       ${selectedFamily.map(name => `<p>${escape(name)}：${validTimeRange(block) ? `${escape(block.start)}〜${escape(block.end)}` : "時間未指定"}（作業全体）</p>`).join("")}
@@ -288,13 +287,13 @@ function renderBlocks() {
         const starts = availability.candidates.map(range => range.start).sort();
         const ends = availability.candidates.map(range => range.end).sort();
         bounds = !mixed && starts.length ? ` min="${starts[0]}" max="${ends.at(-1)}"` : "";
-        times = `<div class="work-time-candidates"><p>${mixed ? "パートの参加時間候補（作業全体の時間は変更できます）" : "作業時間の候補（勤務・昼休憩・別予定を考慮）"}</p>${availability.candidates.map((range, target) =>
-          `<button type="button" class="secondary-btn plan-toggle" data-time-block="${index}" data-time-choice="${target}" aria-pressed="${block.start === range.start && block.end === range.end}">${range.start}〜${range.end}${range.through ? "（通し・昼休憩あり）" : ""}</button>`).join("")
+        times = `<div class="work-time-candidates"><p>${mixed ? "パートの参加時間候補（作業全体の時間は変更できます）" : "作業時間の候補（勤務・別予定を考慮）"}</p>${availability.candidates.map((range, target) =>
+          `<button type="button" class="secondary-btn plan-toggle" data-time-block="${index}" data-time-choice="${target}" aria-pressed="${block.start === range.start && block.end === range.end}">${range.start}〜${range.end}</button>`).join("")
           || "<p>選択した全員が参加できる時間候補がありません。</p>"}
           ${availability.unknown.length ? `<p class="plan-note">${escape(availability.unknown.join("・"))}の時間未指定の予定は差し引いていません。</p>` : ""}
           <p class="plan-note" data-help="作業全体と参加時間の扱い">${mixed
-            ? "開始・終了は家族を含む作業全体の時間です。パートは本人の勤務時間内だけ参加し、昼休憩を除きます。"
-            : "通しは昼休憩を挟んで同じ作業を行います。作業時間は候補内で短く調整でき、各人の参加時間から昼休憩を除きます。"}</p>`;
+            ? "開始・終了は家族を含む作業全体の時間です。パートは本人の勤務時間内だけ参加します。休憩は現場で調整します。"
+            : "作業時間は候補内で短く調整できます。休憩は自動で分割せず、現場で調整します。"}</p>`;
         if (validTimeRange(block)) {
           try {
             const participation = participationForWork(block, selectedParts, availability, mixed);
@@ -512,7 +511,7 @@ async function loadDay(preferredId = null, expandedId = null) {
   const current = ++sequence;
   ++shiftSequence;
   const date = el("plan-date").value;
-  if (date !== loadedDate) { shiftEligible = null; shiftGroups = []; shiftReady = false; noonBreak = null; }
+  if (date !== loadedDate) { shiftEligible = null; shiftGroups = []; shiftReady = false; }
   record = null;
   loadedDate = date;
   clearForm();
@@ -651,11 +650,6 @@ async function loadShift() {
       if (!groups.get(key).names.includes(name)) groups.get(key).names.push(name);
     }
     shiftGroups = [...groups.values()];
-    const configuredBreak = plan.targets?.break_minutes?.spanning_noon ?? settings.break_minutes?.spanning_noon;
-    if (!Number.isInteger(configuredBreak) || configuredBreak < 0 || configuredBreak > 180) {
-      throw new Error("昼休憩の設定を確認できません。シフト設定を確認してください。");
-    }
-    noonBreak = configuredBreak;
     if (shiftGroups.some(group => !validTimeRange(group))) throw new Error("シフトの開始・終了時刻が不正です。");
     shiftEligible = new Set(shiftGroups.flatMap(group => group.names));
     shiftReady = true;

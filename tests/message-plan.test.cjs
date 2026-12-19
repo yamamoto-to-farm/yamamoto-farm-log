@@ -52,6 +52,27 @@ test("task memos appear with their own tasks and the overall memo remains separa
   assert.match(message, /作業：収穫\n・メモ：小さい玉は残す/);
   assert.match(message, /雨天時は連絡/);
 });
+test("continuous participation and flexible breaks appear in messages without rewriting saved intervals", () => {
+  const context = load("message-plan.js");
+  const continuous = { ...plan, kind: "3", blocks: [{ ...plan.blocks[0], start: "08:30", end: "15:00",
+    participation: { パートA: [{ start: "08:30", end: "15:00" }] } }] };
+  const second = { ...continuous, blocks: [{ ...continuous.blocks[0], task: "収穫", start: "15:00", end: "16:00",
+    participation: { パートA: [{ start: "15:00", end: "16:00" }] } }] };
+  const message = context.buildGroupMessage(context.messageGroups({ first: continuous, second })[0], "2026-12-19");
+  assert.match(message, /■ 8:30〜15:00/);
+  assert.match(message, /作業の開始・終了時に、写真つきのLINE報告/);
+  assert.doesNotMatch(message, /休憩の前後|12:00|13:00/);
+  assert.equal((message.match(/休憩は当日の状況に合わせて取ってください。/g) || []).length, 1);
+  assert.match(context.buildPlanMessage(continuous, "2026-12-19"), /休憩は当日の状況に合わせて/);
+  assert.doesNotMatch(context.buildPlanMessage({ ...continuous, off: true }, "2026-12-19"), /休憩は/);
+  const split = { ...continuous, blocks: [{ ...continuous.blocks[0], participation: {
+    パートA: [{ start: "08:30", end: "11:30" }, { start: "12:30", end: "15:00" }],
+  } }] };
+  const before = JSON.stringify(split);
+  assert.match(context.buildGroupMessage(context.messageGroups({ split })[0], "2026-12-19"),
+    /■ 8:30〜11:30／12:30〜15:00/);
+  assert.equal(JSON.stringify(split), before);
+});
 test("communication requires recipients, paired time and field or meeting point", () => {
   const { communicationIssues: issues } = load("message-plan.js");
   assert.ok(issues({ ...plan, recipients: [] }).length);

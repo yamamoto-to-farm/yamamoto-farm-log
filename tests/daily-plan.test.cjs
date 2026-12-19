@@ -71,7 +71,7 @@ test("unified plans cover family-only, part-only, mixed groups and multiple opti
 test("single free interval initializes once, worker changes never overwrite entered times, and editing retains captured duty", () => {
   const { context, nodes } = screen();
   vm.runInContext(`
-    legacyEditing=true;record={time_support:true,data:{plans:{}}}; shiftReady=true; noonBreak=60;
+    legacyEditing=true;record={time_support:true,data:{plans:{}}}; shiftReady=true;
     selectedParts=["パートA"]; shiftGroups=[{names:["パートA"],start:"13:00",end:"16:00"}];
     blocks=[{task:"収穫",start:"",end:"",fields:["圃場"],shed:false}];
     initializeWorkTime();renderBlocks();`, context);
@@ -83,7 +83,7 @@ test("single free interval initializes once, worker changes never overwrite ente
   assert.equal(vm.runInContext("blocks[0].end", context), "16:00");
   assert.match(nodes["plan-blocks"].innerHTML, /勤務時間外/);
   vm.runInContext('blocks[0].start="";blocks[0].end="";shiftGroups[0].start="08:00";initializeWorkTime();', context);
-  assert.equal(vm.runInContext("blocks[0].start", context), "");
+  assert.equal(vm.runInContext("blocks[0].start", context), "08:00");
 });
 test("family notices are opt-in, timed and retained on editing", () => {
   const { context, nodes } = screen();
@@ -126,7 +126,7 @@ test("cancellation preserves tasks, supports old message edits and separate sour
 test("mixed editor separates overall family time from part duty and retains it on edit", () => {
   const { context, nodes } = screen();
   vm.runInContext(`
-    legacyEditing=true;record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);noonBreak=60;
+    legacyEditing=true;record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);
     selectedFamily=["家族A"];selectedParts=["パートA"];
     shiftGroups=[{names:["パートA"],start:"13:00",end:"16:30"}];
     blocks=[{task:"草とり",start:"08:00",end:"16:30",fields:["圃場"],shed:false}];
@@ -151,10 +151,10 @@ test("mixed editor separates overall family time from part duty and retains it o
 test("work-time and meeting toggles reflect selection, and cancellation reset stays in sync", () => {
   const { context, nodes } = screen();
   vm.runInContext(`
-    legacyEditing=true;record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);noonBreak=60;selectedParts=["パートA"];
+    legacyEditing=true;record={data:{plans:{}}};shiftReady=true;shiftEligible=new Set(["パートA"]);selectedParts=["パートA"];
     shiftGroups=[{names:["パートA"],start:"08:00",end:"15:30"}];
     blocks=[{task:"収穫",start:"08:00",end:"15:30",fields:[],shed:true}];renderBlocks();setPlanOff(true);`, context);
-  assert.match(nodes["plan-blocks"].innerHTML, /aria-pressed="true">08:00〜15:30（通し・昼休憩あり）/);
+  assert.match(nodes["plan-blocks"].innerHTML, /aria-pressed="true">08:00〜15:30<\/button>/);
   assert.match(nodes["plan-blocks"].innerHTML, /data-shed="0" aria-pressed="true">作業場集合/);
   assert.doesNotMatch(nodes["plan-blocks"].innerHTML, /type="checkbox"/);
   assert.equal(nodes["plan-off"].checked, true);
@@ -253,7 +253,7 @@ test("a task can be saved with different workers and a non-overlapping handover"
   for (const id of ["select-workers", "add-block", "cancel-edit", "reload", "load-shift", "refresh-shift"]) nodes[id] = {};
   await handlers.DOMContentLoaded();
   vm.runInContext('blocks[0].start="08:00";blocks[0].end="16:00";', context);
-  vm.runInContext(`shiftReady=true;shiftEligible=new Set(["A","B"]);noonBreak=60;
+  vm.runInContext(`shiftReady=true;shiftEligible=new Set(["A","B"]);
     shiftGroups=[{names:["A"],start:"08:00",end:"12:00"},{names:["B"],start:"13:00",end:"16:00"}];`, context);
   await nodes["select-workers"].onclick();
   await modal.onApply(["A", "B"]);
@@ -282,7 +282,7 @@ test("initialization preserves adjusted times until explicitly reset and reports
   const { context, nodes } = screen();
   vm.runInContext(`record={data:{plans:{busy:{names:["A"],off:false,blocks:[
     {task:"育苗",start:"08:30",end:"10:00",participation:{A:[{start:"08:30",end:"10:00"}]}}
-  ]}}}};selectedParts=["A"];shiftReady=true;shiftEligible=new Set(["A"]);noonBreak=60;
+  ]}}}};selectedParts=["A"];shiftReady=true;shiftEligible=new Set(["A"]);
     shiftGroups=[{names:["A"],start:"08:30",end:"15:00"}];
     blocks=[{task:"草取り",start:"09:00",end:"12:00",fields:[]}];initializeWorkTime();renderBlocks();`, context);
   assert.equal(vm.runInContext("blocks[0].windows.A[0].start", context), "10:00");
@@ -293,7 +293,8 @@ test("initialization preserves adjusted times until explicitly reset and reports
   assert.equal(vm.runInContext("blocks[0].windows.A[0].end", context), "12:00");
   vm.runInContext("initializeWorkTime(true);", context);
   assert.equal(vm.runInContext("blocks[0].windows.A[0].start", context), "10:00");
-  assert.equal(vm.runInContext("blocks[0].windows.A.length", context), 2);
+  assert.equal(vm.runInContext("blocks[0].windows.A.length", context), 1);
+  assert.equal(vm.runInContext("blocks[0].windows.A[0].end", context), "15:00");
   vm.runInContext('blocks[0].start="08:30";blocks[0].end="09:00";initializeWorkTime(true);renderBlocks();', context);
   assert.match(nodes["plan-blocks"].innerHTML, /参加できる時間なし/);
 });
@@ -553,8 +554,8 @@ test("shift import produces grouped input candidates without modifying saved pla
     config: { api: "https://example.test" }, ensureToken: async () => "test",
     fetch: async url => ({ ok: true, json: async () => url.includes("/shift/edits")
       ? { overrides: {} } : url.includes("/shift/config")
-        ? { break_minutes: { spanning_noon: 45 }, staff: [{ name: "候補甲", login: "part-a" }, { name: "候補乙", login: "part-b" }] }
-        : { scenarios: [{}], targets: { break_minutes: { spanning_noon: 60 } }, generated_at: "timestamp" } }),
+        ? { staff: [{ name: "候補甲", login: "part-a" }, { name: "候補乙", login: "part-b" }] }
+        : { scenarios: [{}], generated_at: "timestamp" } }),
     defaultScenarioIndex: () => 0, toInputTime: value => value,
     applyAdjustments: () => [
       { date: "2026-11-04", person: "候補甲", status: "base", proposed_hours: 6, start: "08:00", proposed_end: "15:00" },
@@ -567,10 +568,14 @@ test("shift import produces grouped input candidates without modifying saved pla
   vm.runInContext('record={data:{plans:{keep:{names:["家族A"],off:false,blocks:[]}}}};', context);
   vm.runInContext(`workerMaster=[{display:"候補甲 太郎",name:"part-a",role:"worker"},
     {display:"候補乙 次郎",name:"part-b",role:"worker"},{display:"候補外 三郎",name:"part-c",role:"worker"}];`, context);
+  vm.runInContext('selectedParts=["候補甲 太郎"];blocks=[{task:"収穫",start:"08:30",end:"15:00",fields:[]}];', context);
   await context.loadShift();
   assert.deepEqual(Array.from(vm.runInContext("shiftGroups[0].names", context)), ["候補甲 太郎", "候補乙 次郎"]);
   assert.match(nodes["shift-state"].textContent, /2人/);
-  assert.equal(vm.runInContext("noonBreak", context), 60);
+  assert.equal(vm.runInContext("shiftReady", context), true);
+  assert.deepEqual(JSON.parse(vm.runInContext('JSON.stringify(blocks[0].windows["候補甲 太郎"])', context)),
+    [{ start: "08:30", end: "15:00" }]);
+  assert.match(nodes["plan-blocks"].innerHTML, /休憩は自動で分割せず/);
   assert.deepEqual(Array.from(vm.runInContext("selectableParts()", context), worker => worker.display), ["候補甲 太郎", "候補乙 次郎"]);
   assert.equal(vm.runInContext("record.data.plans.keep.names[0]", context), "家族A");
   vm.runInContext("workerMaster[1].availableForWork=false;", context);

@@ -1,4 +1,4 @@
-import { mergeTimeRanges, intersectTimeRanges, subtractTimeRanges } from "/common/work-plan-time.js?v=20261218-individual-1";
+import { mergeTimeRanges, intersectTimeRanges, subtractTimeRanges } from "/common/work-plan-time.js?v=20261219-break-free-1";
 
 export function planRecipients(plan) {
   return plan.recipients || (plan.source === "message" ? plan.names : []);
@@ -48,16 +48,19 @@ export function buildPlanMessage(plan, date, envelope = true) {
     }
     if (plan.kind === "2") {
       lines.push("パートさんのみでの作業です。", `連絡係は${plan.reporter}さんにお願いします。`,
-        "作業の開始・終了時（昼をまたぐ日は休憩の前後も）に、写真つきのLINE報告をお願いします。",
+        "作業の開始・終了時に、写真つきのLINE報告をお願いします。",
         ...(plan.soloWork ? ["一人で作業する時間帯は、ご本人が報告してください。"] : []), "");
     } else if (plan.kind === "3") {
       lines.push("1人での作業になります。",
-        "作業の開始・終了時（昼をまたぐ日は休憩の前後も）に、写真つきのLINE報告をお願いします。",
+        "作業の開始・終了時に、写真つきのLINE報告をお願いします。",
         "安全に気をつけて作業をお願いします。", "");
     }
   }
   if (plan.memo) lines.push(plan.memo, "");
-  if (envelope) lines.push("よろしくお願いします。");
+  if (envelope) {
+    if (!plan.off) lines.push("休憩は当日の状況に合わせて取ってください。", "");
+    lines.push("よろしくお願いします。");
+  }
   return lines.join("\n");
 }
 
@@ -121,7 +124,9 @@ export function buildGroupMessage(group, date) {
   ] : [];
   if (group.entries.length === 1 && !attendance.length) return buildPlanMessage(group.entries[0].displayPlan, date);
   return ["お疲れさまです。", `${messageDateLabel(date)}の作業予定です。`, "",
-    ...attendance, ...group.entries.map(({ displayPlan }) => buildPlanMessage(displayPlan, date, false)), "よろしくお願いします。"].join("\n");
+    ...attendance, ...group.entries.map(({ displayPlan }) => buildPlanMessage(displayPlan, date, false)),
+    ...(group.entries.some(({ displayPlan }) => !displayPlan.off) ? ["休憩は当日の状況に合わせて取ってください。", ""] : []),
+    "よろしくお願いします。"].join("\n");
 }
 export function checkMessageGroup(group, plans) {
   const current = messageGroups(plans).find(item => item.id === group.id);

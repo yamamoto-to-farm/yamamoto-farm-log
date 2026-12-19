@@ -13,16 +13,16 @@ const range = (start, end) => ({ start, end });
 const attendance = { A: [range("08:00", "15:30")], B: [range("09:00", "16:00")] };
 const block = { ...range("13:00", "16:00"), task: "収穫", fields: ["圃場"], shed: false };
 const availability = (plans = {}, editingId = "", other = [], shifts = attendance) =>
-  context.availableWorkTimes(["A", "B"], shifts, plans, editingId, other, 60);
+  context.availableWorkTimes(["A", "B"], shifts, plans, editingId, other);
 const timedPlan = () => {
   const participation = context.participationForWork(block, ["A", "B"], availability());
   return { ...context.createUnifiedPlan(["家族"], ["A", "B"], [{ ...block, participation }], "", "", false, "", "direct", attendance),
     updated_at: "revision-1" };
 };
 
-test("individual times allow a handover and reject breaks, shift violations and other work", () => {
+test("individual times allow a handover and noon starts while rejecting shift violations and other work", () => {
   const duty = { A: [range("08:00", "12:00")], B: [range("13:00", "16:00")] };
-  const free = context.availableWorkTimes(["A", "B"], duty, {}, "", [], 60);
+  const free = context.availableWorkTimes(["A", "B"], duty, {}, "", []);
   const windows = { A: [range("08:00", "12:00")], B: [range("13:00", "16:00")] };
   const participation = context.individualWorkParticipation(windows, ["A", "B"], duty, free);
   assert.deepEqual(plain(participation), windows);
@@ -39,29 +39,30 @@ test("individual times allow a handover and reject breaks, shift violations and 
     ["A", "B"], duty, free), /勤務時間外/);
   const busy = context.availableWorkTimes(["A", "B"], duty, { other: {
     names: ["A"], off: false, blocks: [{ ...block, start: "09:00", end: "10:00" }],
-  } }, "", [], 60);
+  } }, "", []);
   assert.throws(() => context.individualWorkParticipation(windows, ["A", "B"], duty, busy), /別作業/);
   const full = { A: [range("08:00", "16:00")] };
-  const fullFree = context.availableWorkTimes(["A"], full, {}, "", [], 60);
+  const fullFree = context.availableWorkTimes(["A"], full, {}, "", []);
   assert.deepEqual(plain(context.individualWorkParticipation({ A: [range("08:00", "16:00")] }, ["A"], full, fullFree)),
-    { A: [range("08:00", "12:00"), range("13:00", "16:00")] });
-  assert.throws(() => context.individualWorkParticipation({ A: [range("12:15", "15:00")] }, ["A"], full, fullFree), /昼休憩/);
+    { A: [range("08:00", "16:00")] });
+  assert.deepEqual(plain(context.individualWorkParticipation({ A: [range("12:15", "15:00")] }, ["A"], full, fullFree)),
+    { A: [range("12:15", "15:00")] });
 });
 test("base work time initializes each person's free slots, not the whole team's common slots", () => {
   const duty = { A: [range("08:30", "15:00")], B: [range("09:00", "16:00")] };
   const other = { names: ["A"], off: false, blocks: [{
     ...block, start: "08:30", end: "10:00", participation: { A: [range("08:30", "10:00")] },
   }] };
-  const free = context.availableWorkTimes(["A", "B"], duty, { other }, "", [], 60);
+  const free = context.availableWorkTimes(["A", "B"], duty, { other }, "", []);
   assert.deepEqual(plain(context.freeParticipationForWork(range("09:00", "12:00"), ["A", "B"], free)), {
     A: [range("10:00", "12:00")], B: [range("09:00", "12:00")],
   });
   assert.deepEqual(plain(context.freeParticipationForWork(range("08:30", "16:00"), ["A", "B"], free)), {
-    A: [range("10:00", "12:00"), range("13:00", "15:00")],
-    B: [range("09:00", "12:00"), range("13:00", "16:00")],
+    A: [range("10:00", "15:00")],
+    B: [range("09:00", "16:00")],
   });
   assert.deepEqual(plain(context.freeParticipationForWork(range("08:30", "09:00"), ["A", "B"], free)), { A: [], B: [] });
-  const editing = context.availableWorkTimes(["A", "B"], duty, { other }, "other", [], 60);
+  const editing = context.availableWorkTimes(["A", "B"], duty, { other }, "other", []);
   assert.equal(context.freeParticipationForWork(range("08:30", "12:00"), ["A"], editing).A[0].start, "08:30");
   assert.throws(() => context.freeParticipationForWork(range("", ""), ["A"], free), /作業全体/);
 });
@@ -77,17 +78,18 @@ test("overlapping teams report solo periods separately without assigning solo in
   assert.match(messageFor("A"), /連絡係はB/);
 });
 
-test("time candidates exclude noon breaks and retain later departure for each participant", () => {
-  assert.deepEqual(plain(availability().candidates), [range("08:00", "12:00"), range("13:00", "16:00"),
-    { ...range("08:00", "16:00"), through: true }]);
+test("time candidates include noon and retain later departure for each participant", () => {
+  assert.deepEqual(plain(availability().candidates), [range("08:00", "16:00")]);
   const parts = plain(context.participationForWork(block, ["A", "B"], availability()));
   assert.deepEqual(parts, { A: [range("13:00", "15:30")], B: [range("13:00", "16:00")] });
   const morning = plain(context.participationForWork(range("08:00", "12:00"), ["A", "B"], availability()));
   assert.equal(morning.B[0].start, "09:00");
   assert.deepEqual(plain(context.participationForWork(range("11:00", "14:00"), ["A", "B"], availability())),
-    { A: [range("11:00", "12:00"), range("13:00", "14:00")], B: [range("11:00", "12:00"), range("13:00", "14:00")] });
-  assert.throws(() => context.participationForWork(range("12:00", "13:00"), ["A", "B"], availability()), /昼休憩/);
-  assert.throws(() => context.participationForWork(range("11:00", "12:30"), ["A", "B"], availability()), /昼休憩/);
+    { A: [range("11:00", "14:00")], B: [range("11:00", "14:00")] });
+  assert.deepEqual(plain(context.participationForWork(range("12:00", "13:00"), ["A", "B"], availability())),
+    { A: [range("12:00", "13:00")], B: [range("12:00", "13:00")] });
+  assert.deepEqual(plain(context.participationForWork(range("11:00", "12:30"), ["A", "B"], availability())),
+    { A: [range("11:00", "12:30")], B: [range("11:00", "12:30")] });
   assert.throws(() => context.participationForWork(range("15:30", "16:00"), ["A", "B"], availability()), /参加できない/);
 });
 test("availability excludes individual commitments, ignores editing self and cancelled work, and flags untimed plans", () => {
@@ -95,19 +97,18 @@ test("availability excludes individual commitments, ignores editing self and can
   const plans = { self: saved, cancelled: { ...saved, off: true }, unknown: { ...saved, blocks: [{ task: "草とり", start: "", end: "" }] } };
   assert.deepEqual(plain(availability(plans, "self").candidates), plain(availability().candidates));
   assert.deepEqual(plain(availability(plans, "self").unknown), ["A", "B"]);
-  assert.deepEqual(plain(availability({ existing: saved }).candidates), [range("08:00", "12:00")]);
+  assert.deepEqual(plain(availability({ existing: saved }).candidates), [range("08:00", "13:00")]);
   assert.deepEqual(plain(availability({}, "", [range("09:30", "10:30")]).candidates),
-    [range("08:00", "09:30"), range("10:30", "12:00"), range("13:00", "16:00"),
-      { ...range("10:30", "16:00"), through: true }]);
+    [range("08:00", "09:30"), range("10:30", "16:00")]);
 });
-test("unknown duty or break settings never produce success-shaped time candidates", () => {
+test("unknown duty never produces success-shaped time candidates and diary break validation remains", () => {
   assert.throws(() => availability({}, "", [], { A: [] }), /出退勤時間/);
   assert.throws(() => context.workingTimeRanges(attendance.A, null), /休憩/);
   assert.throws(() => context.mergeTimeRanges([range("25:00", "26:00")]), /形式/);
 });
 test("family all-day work allows afternoon-only part participation without changing overall times", () => {
   const duty = { A: [range("13:00", "16:30")] };
-  const free = context.availableWorkTimes(["A"], duty, {}, "", [], 60);
+  const free = context.availableWorkTimes(["A"], duty, {}, "", []);
   const overall = { ...block, start: "08:00", end: "16:30" };
   const participation = context.participationForWork(overall, ["A"], free, true);
   assert.deepEqual(plain(participation), { A: [range("13:00", "16:30")] });
@@ -122,36 +123,38 @@ test("family all-day work allows afternoon-only part participation without chang
 test("mixed work checks actual participation per person and still rejects conflicts and absent participation", () => {
   const duty = { A: [range("13:00", "16:30")], B: [range("08:00", "12:00")] };
   const other = { names: ["A"], off: false, blocks: [{ ...block, start: "08:00", end: "12:00" }] };
-  const free = context.availableWorkTimes(["A", "B"], duty, { other }, "", [], 60);
+  const free = context.availableWorkTimes(["A", "B"], duty, { other }, "", []);
   assert.deepEqual(plain(context.participationForWork(range("08:00", "17:00"), ["A", "B"], free, true)), {
     A: [range("13:00", "16:30")], B: [range("08:00", "12:00")],
   });
   const conflict = { ...other, blocks: [{ ...block, start: "14:00", end: "15:00" }] };
-  const busy = context.availableWorkTimes(["A", "B"], duty, { conflict }, "", [], 60);
+  const busy = context.availableWorkTimes(["A", "B"], duty, { conflict }, "", []);
   assert.throws(() => context.participationForWork(range("08:00", "17:00"), ["A", "B"], busy, true), /別作業/);
-  const editing = context.availableWorkTimes(["A", "B"], duty, { conflict }, "conflict", [], 60);
+  const editing = context.availableWorkTimes(["A", "B"], duty, { conflict }, "conflict", []);
   assert.equal(context.participationForWork(range("08:00", "17:00"), ["A", "B"], editing, true).A[0].start, "13:00");
-  const sibling = context.availableWorkTimes(["A", "B"], duty, {}, "", [range("14:00", "15:00")], 60);
+  const sibling = context.availableWorkTimes(["A", "B"], duty, {}, "", [range("14:00", "15:00")]);
   assert.throws(() => context.participationForWork(range("08:00", "17:00"), ["A", "B"], sibling, true), /別作業/);
   assert.throws(() => context.participationForWork(range("08:00", "12:00"), ["A", "B"], free, true), /参加できない/);
 });
-test("split shifts and custom noon break length remain distinct", () => {
+test("diary break calculation is unchanged and explicitly split shifts remain distinct", () => {
   assert.deepEqual(plain(context.workingTimeRanges([range("08:00", "16:00")], 45)),
     [range("08:00", "12:00"), range("12:45", "16:00")]);
   assert.deepEqual(plain(context.workingTimeRanges([range("08:00", "11:00"), range("14:00", "16:00")], 60)),
     [range("08:00", "11:00"), range("14:00", "16:00")]);
 });
-test("all-day work remains one saved task with separate participation before and after lunch", () => {
+test("all-day work saves and communicates one continuous participation interval", () => {
   const duty = { A: [range("08:00", "15:30")] };
-  const free = context.availableWorkTimes(["A"], duty, {}, "", [], 60);
-  const through = free.candidates.find(item => item.through);
-  assert.deepEqual(plain(through), { ...range("08:00", "15:30"), through: true });
+  const free = context.availableWorkTimes(["A"], duty, {}, "", []);
+  const through = free.candidates[0];
+  assert.deepEqual(plain(through), range("08:00", "15:30"));
   const work = { ...block, ...through, memo: "小さい玉は残す", participation: context.participationForWork(through, ["A"], free) };
   const plan = context.createUnifiedPlan([], ["A"], [work], "", "", false, "", "direct", duty);
   assert.equal(plan.blocks.length, 1);
-  assert.deepEqual(plain(plan.blocks[0].participation.A), [range("08:00", "12:00"), range("13:00", "15:30")]);
+  assert.deepEqual(plain(plan.blocks[0].participation.A), [range("08:00", "15:30")]);
   const message = context.buildGroupMessage(context.messageGroups({ p: plan })[0], "2026-11-04");
-  assert.match(message, /■ 8:00〜12:00／13:00〜15:30\n・畑「圃場」\n・作業：収穫\n・メモ：小さい玉は残す/);
+  assert.match(message, /■ 8:00〜15:30\n・畑「圃場」\n・作業：収穫\n・メモ：小さい玉は残す/);
+  assert.match(message, /休憩は当日の状況に合わせて/);
+  assert.doesNotMatch(message, /休憩の前後|12:00／13:00/);
   assert.equal((message.match(/作業：収穫/g) || []).length, 1);
   assert.equal((message.match(/・メモ：小さい玉は残す/g) || []).length, 1);
   assert.equal(plan.blocks[0].memo, "小さい玉は残す");
@@ -179,17 +182,15 @@ test("identical notes on separate work blocks remain visible for each task", () 
   const message = context.buildGroupMessage(context.messageGroups({ p: plan })[0], "2026-11-04");
   assert.equal((message.match(/・メモ：手袋着用/g) || []).length, 2);
 });
-test("through candidates never bridge other work or arbitrary gaps in duty", () => {
+test("continuous candidates never bridge other work or explicitly split shifts", () => {
   const duty = { A: [range("08:00", "15:30")] };
   const lunchWork = { names: ["A"], blocks: [{ task: "別作業", ...range("12:00", "13:00") }], off: false };
-  const free = context.availableWorkTimes(["A"], duty, { other: lunchWork }, "", [], 60);
-  assert.equal(free.candidates.some(item => item.through), false);
+  const free = context.availableWorkTimes(["A"], duty, { other: lunchWork }, "", []);
+  assert.deepEqual(plain(free.candidates), [range("08:00", "12:00"), range("13:00", "15:30")]);
   assert.throws(() => context.participationForWork(range("08:00", "15:30"), ["A"], free), /別作業/);
-  const split = context.availableWorkTimes(["A"], { A: [range("08:00", "11:00"), range("14:00", "16:00")] }, {}, "", [], 60);
-  assert.equal(split.candidates.some(item => item.through), false);
-  const custom = context.availableWorkTimes(["A"], duty, {}, "", [], 45);
-  assert.equal(custom.candidates.find(item => item.through).end, "15:30");
-  assert.equal(context.participationForWork(range("08:00", "15:30"), ["A"], custom).A[1].start, "12:45");
+  const split = context.availableWorkTimes(["A"], { A: [range("08:00", "11:00"), range("14:00", "16:00")] }, {}, "", []);
+  assert.deepEqual(plain(split.candidates), [range("08:00", "11:00"), range("14:00", "16:00")]);
+  assert.throws(() => context.participationForWork(range("08:00", "16:00"), ["A"], split), /勤務時間外/);
 });
 test("saved attendance and participation produce two messages with exact departure and task times", () => {
   const plan = timedPlan(), groups = context.messageGroups({ harvest: plan });
