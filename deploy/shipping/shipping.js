@@ -44,6 +44,8 @@ export function initShippingPage() {
     availableUnshipped = null;
     unshippedByKey.clear();
     checkedOrder = [];
+    document.getElementById("unweighedSummary").textContent = "未計量の出荷申込：読み込めませんでした";
+    document.getElementById("unweighedDays").replaceChildren();
     document.getElementById("unshippedArea").textContent = `記録を読み込めませんでした。再読み込みしてください。${error.message}`;
     refreshShippingSummary();
   });
@@ -107,7 +109,57 @@ async function loadUnshipped() {
   availableUnshipped = [...reconciliation.groups.values()]
     .filter(group => !reconciliation.blockedRefs.has(group.plantingRef) && group.harvested - group.assigned > 0.000001)
     .map(group => ({ ...group, remainBins: group.harvested - group.assigned }));
+  renderUnweighedOverview(reconciliation.unresolved.length > 0);
   renderUnshipped();
+}
+
+function renderUnweighedOverview(hasUnresolved) {
+  const days = new Map();
+  for (const group of availableUnshipped) {
+    if (!days.has(group.shippingDate)) days.set(group.shippingDate, { fields: new Set(), bins: 0 });
+    const day = days.get(group.shippingDate);
+    day.fields.add(group.field);
+    day.bins += group.remainBins;
+  }
+  const overview = document.getElementById("unweighedDays");
+  overview.replaceChildren();
+  const formatBins = value => Number(value.toFixed(6)).toLocaleString("ja-JP", { maximumFractionDigits: 6 });
+  const total = [...days.values()].reduce((sum, day) => sum + day.bins, 0);
+  document.getElementById("unweighedSummary").textContent = days.size
+    ? `未計量の出荷申込：${days.size}日分・合計 ${formatBins(total)}基${hasUnresolved ? "（確認できた分）" : ""}`
+    : hasUnresolved ? "未計量の出荷申込：確認できない記録あり" : "未計量の出荷申込：未計量なし";
+  for (const [date, day] of [...days].sort(([a], [b]) => a.localeCompare(b))) {
+    const row = document.createElement("div");
+    row.className = "unweighed-day";
+    const label = document.createElement("span");
+    label.textContent = `${date}　${[...day.fields].join("・")}　${formatBins(day.bins)}基`;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary-btn";
+    button.textContent = "入力する";
+    button.setAttribute("aria-label", `${date}の未計量を入力する`);
+    button.addEventListener("click", () => selectUnweighedDate(date));
+    row.append(label, button);
+    overview.appendChild(row);
+  }
+}
+
+function selectUnweighedDate(date) {
+  const dateInput = document.getElementById("shippingDate");
+  const weights = document.getElementById("weights");
+  const notes = document.getElementById("notes");
+  if (date !== dateInput.value) {
+    if ((checkedOrder.length || weights.value.trim() || notes.value.trim())
+      && !confirm("日付を変更すると選択・重量・メモの入力をクリアします。変更しますか？")) return;
+    checkedOrder = [];
+    weights.value = "";
+    notes.value = "";
+    dateInput.value = date;
+    renderUnshipped();
+  }
+  document.getElementById("unweighedOverview").open = false;
+  dateInput.scrollIntoView({ behavior: "smooth", block: "start" });
+  dateInput.focus({ preventScroll: true });
 }
 
 function renderUnshipped() {

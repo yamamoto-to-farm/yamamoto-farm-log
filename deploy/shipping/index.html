@@ -13,6 +13,12 @@
 
   <!-- ★ 共通スタイル -->
   <link rel="stylesheet" href="/common/css/main.css?v=1">
+  <style>
+    .unweighed-overview > summary { cursor: pointer; }
+    .unweighed-day { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid #e2e8f0; }
+    .unweighed-day span { overflow-wrap: anywhere; }
+    .unweighed-day .secondary-btn { margin: 0; }
+  </style>
 
   <!-- CSV パーサー -->
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
@@ -29,15 +35,21 @@
     <!-- ★ ページタイトル（統一） -->
     <h1 class="page-title">出荷ログ</h1>
 
+    <div class="card" id="unresolvedArea" aria-live="polite" hidden></div>
+    <details class="card unweighed-overview" id="unweighedOverview">
+      <summary id="unweighedSummary">未計量の出荷申込：読み込み中…</summary>
+      <p>出荷申請日ごとの未計量です。日付を選ぶと、その日の入力に移ります。</p>
+      <div id="unweighedDays"></div>
+    </details>
+
     <!-- 出荷日 -->
-    <h2 class="section-title">出荷日</h2>
+    <h2 class="section-title"><label for="shippingDate">出荷日</label></h2>
     <div class="form-field">
       <input type="date" id="shippingDate" class="form-input">
     </div>
 
     <!-- 未計量リスト -->
-    <h2 class="section-title">未計量の出荷申込一覧</h2>
-    <div class="card" id="unresolvedArea" aria-live="polite" hidden></div>
+    <h2 class="section-title">選択した日の未計量</h2>
     <div class="card" id="unshippedArea">読み込み中です…</div>
     <div class="card" id="shippingSummary" role="status" aria-live="polite" style="white-space: pre-line;">
       対象を選択すると、基数と重量の割当内容を表示します。
@@ -71,7 +83,7 @@
     import { verifyLocalAuth } from "/common/ui.js";
     import { renderHeader } from "/common/header.js";
     import { attachWorkDoneButton } from "/common/utils.js";
-    import { initShippingPage } from "./shipping.js?v=20261218-2";
+    import { initShippingPage } from "./shipping.js?v=20261223-unweighed-1";
     import { todayLocalYmd } from "/common/date-utils.js?v=1";
 
     window.addEventListener("DOMContentLoaded", async () => {

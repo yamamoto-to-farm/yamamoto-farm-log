@@ -27,7 +27,10 @@ function harness(weights) {
       replaceChildren() { previewChildren.length = 0; },
       appendChild(child) { previewChildren.push(child); }
     },
-    saveShippingButton: { disabled: true }
+    saveShippingButton: { disabled: true },
+    unweighedSummary: { textContent: "" },
+    unweighedDays: { replaceChildren() {} },
+    unweighedOverview: { open: false }
   };
   const context = vm.createContext({
     localStorage: { getItem: () => null },
@@ -212,6 +215,7 @@ test("initial read failure clears selections and disables saving", async () => {
   elements.shippingDate.value = "2026-11-14";
   dateChange();
   assert.match(elements.unshippedArea.textContent, /読み込めませんでした/);
+  assert.match(elements.unweighedSummary.textContent, /読み込めませんでした/);
   assert.equal(elements.saveShippingButton.disabled, true);
 });
 
@@ -303,11 +307,14 @@ test("unweighed selection follows the shipping date without blocking a lot's oth
   elements.weights.addEventListener = () => {};
   const makeNode = () => ({
     children: [], dataset: {}, textContent: "",
+    setAttribute() {},
+    replaceChildren() { this.children = []; },
     appendChild(child) { this.children.push(child); },
     append(...children) { this.children.push(...children); },
     addEventListener() {}
   });
   elements.unshippedArea = makeNode();
+  elements.unweighedDays = makeNode();
   Object.defineProperty(elements.unshippedArea, "innerHTML", {
     set() { this.children = []; this.textContent = ""; }
   });
@@ -330,6 +337,79 @@ test("unweighed selection follows the shipping date without blocking a lot's oth
   dateChange();
   assert.match(elements.unshippedArea.children[0].children[0].children[1].textContent, /2026-11-14.*未計量 2 基/);
   assert.equal(elements.saveShippingButton.disabled, true);
+});
+
+test("overview totals remaining bins by date and safely switches input without mixing dates", async () => {
+  const { context, elements } = harness("");
+  function makeNode() {
+    return {
+      children: [], dataset: {}, textContent: "", listeners: {},
+      appendChild(child) { this.children.push(child); },
+      append(...children) { this.children.push(...children); },
+      replaceChildren() { this.children = []; this.textContent = ""; },
+      setAttribute(key, value) { this[key] = value; },
+      addEventListener(name, fn) { this.listeners[name] = fn; }
+    };
+  }
+  elements.unweighedDays = makeNode();
+  elements.unweighedOverview.open = true;
+  elements.unshippedArea = makeNode();
+  Object.defineProperty(elements.unshippedArea, "innerHTML", {
+    set() { this.children = []; this.textContent = ""; }
+  });
+  elements.unresolvedArea = { hidden: false, textContent: "" };
+  elements.shippingDate.scrollIntoView = () => { elements.shippingDate.scrolled = true; };
+  elements.shippingDate.focus = () => { elements.shippingDate.focused = true; };
+  elements.weights.addEventListener = () => {};
+  context.document.createElement = makeNode;
+  context.document.createTextNode = text => ({ textContent: text });
+  context.document.querySelectorAll = () => [];
+  context.todayLocalYmd = () => "2026-11-15";
+  context.fetch = async url => ({
+    ok: true,
+    text: async () => url.includes("/harvest/")
+      ? "shippingDate,plantingRef,field,amount\n2026-11-15,ref3,北,5\n2026-11-13,ref1,西,3\n2026-11-13,ref2,東,1.5"
+      : "shippingDate,plantingRef,field,bins,totalWeight\n2026-11-13,ref1,西,1,100"
+  });
+  vm.runInContext("checkedOrder=[]", context);
+  context.initShippingPage();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(elements.unweighedSummary.textContent, /2日分・合計 8.5基/);
+  assert.equal(elements.unweighedDays.children.length, 2);
+  vm.runInContext("renderUnweighedOverview(true);", context);
+  assert.match(elements.unweighedSummary.textContent, /8.5基（確認できた分）/);
+  vm.runInContext("renderUnweighedOverview(false);", context);
+  const [first, second] = elements.unweighedDays.children;
+  assert.match(first.children[0].textContent, /2026-11-13.*西・東.*3.5基/);
+  assert.match(second.children[0].textContent, /2026-11-15.*北.*5基/);
+  assert.equal(first.children[1]["aria-label"], "2026-11-13の未計量を入力する");
+  vm.runInContext('checkedOrder=["2026-11-15_ref3"]', context);
+  elements.weights.value = "500";
+  elements.notes.value = "メモ";
+  context.confirm = () => false;
+  first.children[1].listeners.click();
+  assert.equal(elements.shippingDate.value, "2026-11-15");
+  assert.equal(elements.weights.value, "500");
+  assert.equal(elements.unweighedOverview.open, true);
+  context.confirm = () => true;
+  first.children[1].listeners.click();
+  assert.equal(elements.shippingDate.value, "2026-11-13");
+  assert.equal(elements.weights.value, "");
+  assert.equal(elements.notes.value, "");
+  assert.equal(elements.unweighedOverview.open, false);
+  assert.equal(elements.shippingDate.focused, true);
+  assert.equal(elements.shippingDate.scrolled, true);
+  assert.deepEqual(Array.from(vm.runInContext("checkedOrder", context)), []);
+  assert.match(elements.unshippedArea.children[0].children[0].children[1].textContent, /2026-11-13.*未計量 2 基/);
+  assert.equal(elements.saveShippingButton.disabled, true);
+  elements.weights.value = "600";
+  context.confirm = () => assert.fail("same date must not discard input");
+  first.children[1].listeners.click();
+  assert.equal(elements.weights.value, "600");
+  vm.runInContext("availableUnshipped=[];renderUnweighedOverview(false);", context);
+  assert.match(elements.unweighedSummary.textContent, /未計量なし/);
+  vm.runInContext("renderUnweighedOverview(true);", context);
+  assert.match(elements.unweighedSummary.textContent, /確認できない記録あり/);
 });
 
 test("a concurrent weight edit stops the save without clearing the input", async () => {
