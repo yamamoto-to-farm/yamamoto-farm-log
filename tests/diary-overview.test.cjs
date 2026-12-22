@@ -112,3 +112,39 @@ test("weather summary links to details and distinguishes missing and failed data
   assert.match(context.renderWeather(null, false), /気象未取得/);
   assert.match(context.renderWeather(null, true), /気象を取得できません/);
 });
+
+test("today is marked independently from the selected date and only in its own month", async () => {
+  class FixedDate extends Date {
+    constructor(...args) {
+      if (args.length) super(...args);
+      else super(2026, 11, 23, 12);
+    }
+  }
+  async function render(date) {
+    const host = { innerHTML: "", addEventListener() {} };
+    const context = vm.createContext({
+      WORK_TYPES: [], console, URLSearchParams, Date: FixedDate,
+      location: { search: `?ym=${date.slice(0, 7)}&date=${date}` },
+      history: { replaceState() {} },
+      loadOverviewMonth: async () => ({}), listUndatedWorkSources: async () => [],
+      fetch: async () => ({ status: 404 })
+    });
+    vm.runInContext(source("diary/overview.js"), context);
+    await context.mountDiaryOverview(host);
+    return host.innerHTML;
+  }
+  const otherSelected = await render("2026-12-19");
+  const buttons = otherSelected.match(/<button type="button" class="ov-day[^]*?<\/button>/g);
+  const current = buttons.find(button => button.includes('data-date="2026-12-23"'));
+  const selected = buttons.find(button => button.includes('data-date="2026-12-19"'));
+  assert.match(current, /class="ov-day is-today"/);
+  assert.match(current, /aria-current="date" aria-pressed="false"/);
+  assert.match(current, /aria-label="[^"]* 今日"/);
+  assert.match(selected, /class="ov-day is-selected"/);
+  assert.match(selected, /aria-pressed="true"/);
+  assert.doesNotMatch(selected, /aria-current/);
+
+  const todaySelected = await render("2026-12-23");
+  assert.match(todaySelected, /class="ov-day is-today is-selected" data-date="2026-12-23"[^>]*aria-current="date" aria-pressed="true"/);
+  assert.doesNotMatch(await render("2025-12-23"), /aria-current="date"/);
+});

@@ -20,8 +20,11 @@
 .ov-weekdays span { text-align: center; font-weight: 600; padding: .25rem 0; }
 .ov-day, .ov-empty { border: 1px solid #e1ece6; min-width: 0; min-height: 84px; }
 .ov-root .ov-day { text-align: left; border-radius: 0; padding: .25rem; display: flex; flex-direction: column; gap: .15rem; }
+.ov-root .ov-day.is-today { background: #e8f4ff; }
 .ov-root .ov-day.is-selected { outline: 2px solid #14754f; outline-offset: -2px; background: #f0faf4; }
 .ov-day-head { display: flex; justify-content: space-between; gap: .1rem; align-items: baseline; }
+.ov-day-number { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 0 .15rem; }
+.ov-today-label { background: #cce5f7; color: #174e71; border-radius: .2rem; padding: 0 .15rem; font-size: .6rem; line-height: 1.4; white-space: nowrap; }
 .ov-day-head small { font-size: .68rem; white-space: nowrap; color: #49675c; }
 .ov-tag { display: block; border-radius: .25rem; padding: .12rem .25rem; font-size: .75rem; overflow-wrap: anywhere; }
 .ov-start { background: #e2f5e8; color: #17593c; }

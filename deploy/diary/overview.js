@@ -145,12 +145,14 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
   }
   function calendar(ym) {
     const month = state.months[ym] || {};
+    const currentDate = today();
     const [year, number] = ym.split("-").map(Number);
     const first = new Date(Date.UTC(year, number - 1, 1)).getUTCDay();
     const count = new Date(Date.UTC(year, number, 0)).getUTCDate();
     const cells = Array.from({ length: first }, () => '<span class="ov-empty"></span>');
     for (let day = 1; day <= count; day++) {
       const date = `${ym}-${two(day)}`;
+      const isToday = date === currentDate;
       const record = month[date];
       const groups = selectedGroups(record);
       const grouped = WORK_TYPES.map(type => ({ ...type, count: groups.filter(group => group.types.includes(type.key)).length }))
@@ -171,7 +173,7 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
       const weatherShort = weather ? `${weather.type ? weatherIcon(weather.type) : ""}${precip === null ? "" : `${precip}mm`}` : "";
       const status = record?.state === "error" ? '<span class="ov-status ov-error">取得エラー</span>'
         : record?.state === "pending" ? '<span class="ov-status">日誌未保存</span>' : "";
-      cells.push(`<button type="button" class="ov-day${date === state.date ? " is-selected" : ""}" data-date="${date}" aria-label="${escape(dayLabel(date))}${record?.state === "error" ? " 取得エラー" : ""}" aria-pressed="${date === state.date}"><span class="ov-day-head"><strong>${day}</strong><small>${escape(weatherShort)}</small></span>${labels}${extra}${status}</button>`);
+      cells.push(`<button type="button" class="ov-day${isToday ? " is-today" : ""}${date === state.date ? " is-selected" : ""}" data-date="${date}" aria-label="${escape(dayLabel(date))}${isToday ? " 今日" : ""}${record?.state === "error" ? " 取得エラー" : ""}"${isToday ? ' aria-current="date"' : ""} aria-pressed="${date === state.date}"><span class="ov-day-head"><span class="ov-day-number"><strong>${day}</strong>${isToday ? '<span class="ov-today-label" aria-hidden="true">今日</span>' : ""}</span><small>${escape(weatherShort)}</small></span>${labels}${extra}${status}</button>`);
     }
     return `<section class="ov-month"><h2>${escape(monthLabel(ym))}</h2><div class="ov-calendar"><div class="ov-weekdays">${"日月火水木金土".split("").map(d => `<span>${d}</span>`).join("")}</div><div class="ov-grid">${cells.join("")}</div></div></section>`;
   }
