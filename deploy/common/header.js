@@ -104,7 +104,7 @@ export function renderNavbar() {
       font-size: 1.05em;
     ">
       <a href="/" style="margin-right: 15px;">🏠 トップ</a>
-      <a href="/diary/index.html" style="margin-right: 15px;">📘 作業日誌</a>
+      <a href="/schedule/monthly-work/index.html" style="margin-right: 15px;">📘 作業日誌</a>
       <a href="/schedule/work-plan/index.html" style="margin-right: 15px;">📋 作業計画</a>
       <a href="/photos/index.html" style="margin-right: 15px;">📷 写真一覧</a>
       <a href="/list/list.html" style="margin-right: 15px;">🌱 播種・定植一覧</a>

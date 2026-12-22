@@ -206,9 +206,10 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
     return `<div class="ov-detail-heading"><h2>${escape(dayLabel(state.date))}</h2>${renderWeather(weather, weatherError)}</div><p class="ov-muted">${status}</p>
       ${cards || `<p>${day.groups.length ? "選択した作業はありません。" : "作業記録はありません。"}</p>`}
       ${day.diary?.memo ? `<p class="ov-memo"><strong>日誌メモ：</strong> ${escape(day.diary.memo)}</p>` : ""}
-      <div class="ov-actions"><a class="ov-primary" href="${escape(diaryLink(state.date, state, window.currentRole === "admin" ? "edit" : "view"))}">${window.currentRole === "admin" ? "日別日誌を編集" : "日別日誌を開く"}</a>
+      <div class="ov-day-actions"><a class="ov-primary" href="${escape(diaryLink(state.date, state, window.currentRole === "admin" ? "edit" : "view"))}">${window.currentRole === "admin" ? "日別日誌を編集" : "日別日誌を開く"}</a>
+      <nav class="ov-related-links" aria-label="関連する予定・計画">
       <a href="/schedule/daily-plan/index.html?date=${state.date}">この日の作業予定</a>
-      <a href="/schedule/work-plan/index.html?ym=${state.date.slice(0, 7)}">この月の作業計画</a></div>`;
+      <a href="/schedule/work-plan/index.html?ym=${state.date.slice(0, 7)}">この月の作業計画</a></nav></div>`;
   }
   function analysisPanel() {
     if (!state.selected.length || state.selected.length > 2) return '<p>作業を１〜２種類選択すると分析を表示します。</p>';
@@ -254,11 +255,12 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
     const tab = compact ? "" : `<nav class="ov-tabs" aria-label="詳細の種類">
       ${[["day", "日別日誌"], ["work", "作業分析"], ["labor", "労務分析"]].map(([key, label]) => `<button type="button" data-tab="${key}" aria-pressed="${state.tab === key}">${label}</button>`).join("")}</nav>`;
     host.innerHTML = `<div class="ov-root${compact ? " ov-compact" : ""}">
-      <header class="ov-header"><h1>作業日誌</h1>${compact ? `<a href="${escape(currentUrl(state))}">作業日誌を開く</a>` : `<button type="button" data-action="filter">作業を絞り込む</button><span>${state.selected.length === allTypes.length ? "すべて表示中" : `選択 ${state.selected.length}種類`}</span>`}</header>
+      <header class="ov-header"><h1>作業日誌</h1>${compact ? `<a href="${escape(currentUrl(state))}">作業日誌を開く</a>` : ""}</header>
       ${state.undated.length ? `<details class="ov-muted"><summary>日付を確認できない記録があります</summary><p>${state.undated.map(item => `${escape(item.label)} ${item.count}件`).join("、")}は日付を確認できないためカレンダーに表示できません。</p></details>` : ""}
       ${["sameMonth", "latest4"].includes(state.mode) ? `<p class="ov-muted">登録済みの月を表示しています。月の一覧が最新でない場合があります。${state.indexUpdated ? `（一覧更新：${escape(state.indexUpdated)}）` : ""}</p>` : ""}
-      <div class="ov-controls"><button type="button" data-action="previous">前月</button><label>基準月 <input type="month" data-month value="${state.ym}"></label><button type="button" data-action="next">翌月</button>
-      ${compact ? "" : `<label>表示 <select data-mode><option value="single"${state.mode === "single" ? " selected" : ""}>１か月</option><option value="around2"${state.mode === "around2" ? " selected" : ""}>前後２か月</option><option value="sameMonth"${state.mode === "sameMonth" ? " selected" : ""}>各年の同じ月</option><option value="latest4"${state.mode === "latest4" ? " selected" : ""}>登録済みの直近４か月</option></select></label>`}</div>
+      <div class="ov-controls"><button type="button" data-action="previous">前月</button><label><span>基準月</span><input type="month" data-month value="${state.ym}"></label><button type="button" data-action="next">翌月</button>
+      ${compact ? "" : `<label><span>表示</span><select data-mode><option value="single"${state.mode === "single" ? " selected" : ""}>１か月</option><option value="around2"${state.mode === "around2" ? " selected" : ""}>前後２か月</option><option value="sameMonth"${state.mode === "sameMonth" ? " selected" : ""}>各年の同じ月</option><option value="latest4"${state.mode === "latest4" ? " selected" : ""}>登録済みの直近４か月</option></select></label>`}</div>
+      ${compact ? "" : `<div class="ov-filter-controls"><button type="button" data-action="filter">作業を絞り込む</button><span>${state.selected.length === allTypes.length ? "すべて表示中" : `選択 ${state.selected.length}種類`}</span></div>`}
       <div class="ov-layout"><div class="ov-months">${monthCards}</div><aside class="ov-detail">${tab}<div aria-live="polite">${state.tab === "day" || compact ? dayPanel() : analysisPanel()}</div></aside></div>
       <dialog class="ov-filter"><form method="dialog"><h2>作業を絞り込む</h2><p>${escape(monthLabel(state.date.slice(0, 7)))}の日誌カード数</p>
       ${[["start", "栽培開始"], ["soil", "土づくり"], ["care", "管理"], ["supply", "資材"], ["harvest", "収穫"], ["other", "その他"]].map(([tone, label]) => `<fieldset class="ov-filter-group"><legend>${label}</legend><div class="ov-options">${WORK_TYPES.filter(type => type.tone === tone).map(type => {

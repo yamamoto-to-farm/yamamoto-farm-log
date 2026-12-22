@@ -5,9 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>作業日誌 - 山本農園</title>
   <link rel="stylesheet" href="/common/css/main.css?v=1">
-  <link rel="stylesheet" href="/diary/overview.css?v=20261223-3">
+  <link rel="stylesheet" href="/diary/overview.css?v=20261223-4">
   <script type="module" src="/common/origin-back-button.js?v=20261218-1"></script>
-  <style>body{background:#f4f8f5}.page-wrap{max-width:1440px;margin:auto;padding:16px}</style>
+  <style>body{background:#f4f8f5}.page-wrap{max-width:1440px;margin:auto;padding:16px}#page-area>#origin-back-btn{align-self:flex-start;width:auto;padding:8px 12px;margin-bottom:.8rem}</style>
 </head>
 <body>
   <main class="page-wrap" id="page-area" hidden>
@@ -16,8 +16,8 @@
   </main>
   <script type="module">
     import { verifyLocalAuth } from "/common/ui.js?v=1";
-    import { renderHeader } from "/common/header.js";
-    import { mountDiaryOverview } from "/diary/overview.js?v=20261223-3";
+    import { renderHeader } from "/common/header.js?v=20261223-1";
+    import { mountDiaryOverview } from "/diary/overview.js?v=20261223-4";
     if (await verifyLocalAuth()) {
       if (window.currentRole === "worker") {
         alert("このページは家族または管理者のみ閲覧できます");

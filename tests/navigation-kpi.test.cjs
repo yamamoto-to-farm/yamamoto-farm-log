@@ -7,6 +7,14 @@ const vm = require("node:vm");
 const deploy = join(__dirname, "..", "deploy");
 const read = path => readFileSync(join(deploy, path), "utf8");
 
+test("the shared navigation opens the work diary overview", () => {
+  let html = "";
+  const context = vm.createContext({ document: { body: { insertAdjacentHTML: (_, value) => { html = value; } } } });
+  vm.runInContext(read("common/header.js").replace(/^import.*\r?\n/gm, "").replace(/^export /gm, ""), context);
+  context.renderNavbar();
+  assert.match(html, /href="\/schedule\/monthly-work\/index\.html"[^>]*>📘 作業日誌<\/a>/);
+});
+
 test("unimplemented menu entries are marked unavailable and active destinations exist", () => {
   const pages = JSON.parse(read("data/pages.json")).pages;
   for (const id of ["nursery-log", "variety-analysis", "year-compare"]) {
