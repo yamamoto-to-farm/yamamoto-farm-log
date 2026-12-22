@@ -85,15 +85,30 @@ test("strict timestamp loading treats a missing file as absent but reports other
   await assert.rejects(context.loadTimestampRows("", { strict: true }), /load failed/);
 });
 
-test("worker summaries expand only for more than two people and escape every name", () => {
+test("worker summaries combine names and participation times without losing missing or extra entries", () => {
   const participation = load();
   const context = vm.createContext({ WORK_TYPES: [], console,
     diaryWorkers: vm.runInContext("diaryWorkers", participation) });
   vm.runInContext(source("diary/overview.js"), context);
-  assert.match(context.renderWorkers(""), /従事者：未入力/);
-  assert.doesNotMatch(context.renderWorkers("A／B"), /<details/);
-  const html = context.renderWorkers(["A", "B", "<C>", "D"]);
+  assert.match(context.renderWorkers({ workers: "", start: "08:00", end: "09:00" }), /従事者：未入力.*参加時間は未記録/);
+  const html = context.renderWorkers({ workers: ["A", "B", "<C>"], participation: {
+    A: [{ start: "08:00", end: "09:00" }, { start: "10:00", end: "11:00" }],
+    B: [], D: [{ start: "08:30", end: "09:00" }]
+  } });
   assert.match(html, /従事者：A／B ほか2人/);
-  assert.match(html, /<li>&lt;C&gt;<\/li>/);
-  assert.match(html, /<li>D<\/li>/);
+  assert.match(html, /<li>A：08:00〜09:00・10:00〜11:00<\/li>/);
+  assert.match(html, /<li>B：未記録<\/li>/);
+  assert.match(html, /<li>&lt;C&gt;：未記録<\/li>/);
+  assert.match(html, /<li>D：08:30〜09:00<\/li>/);
+});
+
+test("weather summary links to details and distinguishes missing and failed data", () => {
+  const context = vm.createContext({ WORK_TYPES: [], console, weatherIcon: () => "☀️" });
+  vm.runInContext(source("diary/overview.js"), context);
+  const html = context.renderWeather({ type: "晴", precip: 0, tmax: 14.9, tmin: 10.8, sunshine: 7.9 }, false);
+  assert.match(html, /href="\/weather\/index.html"/);
+  assert.match(html, /晴 \/ 降水量 0mm/);
+  assert.match(html, /最高 14\.9℃ \/ 最低 10\.8℃ \/ 日照 7\.9時間/);
+  assert.match(context.renderWeather(null, false), /気象未取得/);
+  assert.match(context.renderWeather(null, true), /気象を取得できません/);
 });

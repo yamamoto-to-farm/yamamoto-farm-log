@@ -68,14 +68,25 @@ function weatherText(weather, error = false) {
   const type = weather.type ? `${weatherIcon(weather.type)} ${weather.type}` : "天気判定不可";
   return `${type} / 降水量 ${weather.precip === null ? "未記録" : `${weather.precip}mm`}`;
 }
+function renderWeather(weather, error) {
+  return `<a class="ov-weather" href="/weather/index.html" title="天候詳細を見る。天気は降水量・日照時間による簡易判定です。"><span>${escape(weatherText(weather, error))}</span>
+    ${weather ? `<span>最高 ${weather.tmax ?? "未記録"}℃ / 最低 ${weather.tmin ?? "未記録"}℃ / 日照 ${weather.sunshine ?? "未記録"}時間</span>` : ""}</a>`;
+}
 function names(value) {
   return (Array.isArray(value) ? value : [value]).map(item => String(item || "").trim()).filter(Boolean).join("／");
 }
-function renderWorkers(value) {
-  const workers = diaryWorkers(value);
-  if (workers.length <= 2) return `<p>従事者：${escape(workers.join("／") || "未入力")}</p>`;
-  const preview = `${workers.slice(0, 2).join("／")} ほか${workers.length - 2}人`;
-  return `<details class="ov-workers"><summary>従事者：${escape(preview)}</summary><ul>${workers.map(worker => `<li>${escape(worker)}</li>`).join("")}</ul></details>`;
+function renderWorkers(group) {
+  const participation = group.participation && typeof group.participation === "object" ? group.participation : {};
+  const workers = [...new Set([...diaryWorkers(group.workers), ...Object.keys(participation)])];
+  if (!workers.length) return `<p>従事者：未入力</p>${!Object.hasOwn(group, "participation") && group.start && group.end ? "<p>人別の参加時間は未記録です。</p>" : ""}`;
+  const preview = `${workers.slice(0, 2).join("／")}${workers.length > 2 ? ` ほか${workers.length - 2}人` : ""}`;
+  const people = workers.map(worker => {
+    const ranges = participation[worker];
+    const time = Array.isArray(ranges) && ranges.length
+      ? ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("・") : "未記録";
+    return `<li>${escape(worker)}：${time}</li>`;
+  }).join("");
+  return `<details class="ov-workers"><summary>従事者：${escape(preview)}</summary><ul>${people}</ul></details>`;
 }
 function harvestQuantity(group, logs, groups = [group]) {
   const items = group.items || [];
@@ -174,9 +185,6 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
       const amount = group.types.includes("harvest") ? harvestQuantity(group, day.logs, day.groups) : null;
       const quantity = group.types.includes("harvest") ? (amount === null ? "収穫数量未確認" : `${amount}基`) : "";
       const time = group.start && group.end ? `${group.start}〜${group.end}` : "未入力";
-      const participation = group.participation && typeof group.participation === "object"
-        ? Object.entries(group.participation).map(([name, ranges]) => `<li>${escape(name)}：${Array.isArray(ranges) && ranges.length ? ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("・") : "未記録"}</li>`).join("")
-        : "";
       const items = (group.items || []).length > 1
         ? `<details><summary>作業の内訳</summary><ul>${group.items.map(item => `<li>${escape(item.type || item.workType || "作業")}：${escape(names(item.field) || "圃場未入力")}</li>`).join("")}</ul></details>` : "";
       const simultaneous = group.simultaneous?.length
@@ -188,24 +196,19 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
           }).join("／") || "使用量未記録";
           return `<li>${escape(item.field || "圃場未入力")}：${escape(amounts)}</li>`;
         }).join("")}</ul></details>` : "";
-      return `<article class="ov-work ov-${tone}"><strong>${escape(group.type || group.workType || "作業")}</strong>${group.simultaneous?.length ? "（同時施肥あり）" : ""}<p>圃場：${escape(names(group.field) || "未入力")}${quantity ? ` / ${escape(quantity)}` : ""}</p><p>時間：${escape(time)}</p>${renderWorkers(group.workers)}
+      return `<article class="ov-work ov-${tone}"><strong>${escape(group.type || group.workType || "作業")}</strong>${group.simultaneous?.length ? "（同時施肥あり）" : ""}<p>圃場：${escape(names(group.field) || "未入力")}${quantity ? ` / ${escape(quantity)}` : ""}</p><p>時間：${escape(time)}</p>${renderWorkers(group)}
         ${group.machine ? `<p>機械：${escape(group.machine)}</p>` : ""}
-        ${participation ? `<details><summary>人別の参加時間</summary><ul>${participation}</ul></details>` : ""}
-        ${!Object.hasOwn(group, "participation") && group.start && group.end ? '<p>人別の参加時間は未記録です。</p>' : ""}
         ${items}${simultaneous}</article>`;
     }).join("");
     const status = { saved: "日誌保存済み", pending: "作業ログから表示（日誌未保存）", empty: "記録なし" }[day.state];
     const weather = weatherFor(state.weather[state.date.slice(0, 4)]?.[state.date]);
     const weatherError = state.weatherErrors.has(state.date.slice(0, 4));
-    return `<h2>${escape(dayLabel(state.date))}</h2><p class="ov-muted">${status}</p>
+    return `<div class="ov-detail-heading"><h2>${escape(dayLabel(state.date))}</h2>${renderWeather(weather, weatherError)}</div><p class="ov-muted">${status}</p>
       ${cards || `<p>${day.groups.length ? "選択した作業はありません。" : "作業記録はありません。"}</p>`}
       ${day.diary?.memo ? `<p class="ov-memo"><strong>日誌メモ：</strong> ${escape(day.diary.memo)}</p>` : ""}
-      <section class="ov-weather"><strong>この日の気象（実績）</strong><p>${escape(weatherText(weather, weatherError))}</p>
-      ${weather ? `<p>最高 ${weather.tmax ?? "未記録"}℃ / 最低 ${weather.tmin ?? "未記録"}℃ / 日照 ${weather.sunshine ?? "未記録"}時間</p><small>天気は降水量・日照時間による簡易判定</small>` : ""}</section>
       <div class="ov-actions"><a class="ov-primary" href="${escape(diaryLink(state.date, state, window.currentRole === "admin" ? "edit" : "view"))}">${window.currentRole === "admin" ? "日別日誌を編集" : "日別日誌を開く"}</a>
       <a href="/schedule/daily-plan/index.html?date=${state.date}">この日の作業予定</a>
-      <a href="/schedule/work-plan/index.html?ym=${state.date.slice(0, 7)}">この月の作業計画</a>
-      ${compact ? '<a href="/weather/index.html">天候の詳細を見る</a>' : ""}</div>`;
+      <a href="/schedule/work-plan/index.html?ym=${state.date.slice(0, 7)}">この月の作業計画</a></div>`;
   }
   function analysisPanel() {
     if (!state.selected.length || state.selected.length > 2) return '<p>作業を１〜２種類選択すると分析を表示します。</p>';

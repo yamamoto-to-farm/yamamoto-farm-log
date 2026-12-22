@@ -34,12 +34,16 @@
 .ov-tabs button { flex: 1; padding: .45rem .2rem; }
 .ov-tabs button[aria-pressed="true"], .ov-primary { background: #17684c; color: white; }
 .ov-work { padding: .7rem; border-radius: .5rem; margin: .5rem 0; overflow-wrap: anywhere; }
-.ov-work p, .ov-weather p { margin: .35rem 0; }
+.ov-work p { margin: .35rem 0; }
 .ov-root summary { margin: .25rem 0; padding: .2rem 0; color: inherit; font-size: .875rem; line-height: 1.5; cursor: pointer; }
 .ov-root details[open] { box-shadow: none; }
 .ov-work details ul { margin: .25rem 0 .4rem; padding-left: 1.5rem; }
 .ov-root .ov-workers > summary { font-size: inherit; font-weight: normal; }
-.ov-weather { border-top: 1px solid #d5e5dd; margin-top: .8rem; padding-top: .7rem; }
+.ov-detail-heading { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .3rem .8rem; }
+.ov-detail-heading h2 { margin: 0; }
+.ov-weather { color: #315d4c; font-size: .75rem; line-height: 1.5; text-decoration: none; }
+.ov-weather span { display: block; }
+.ov-weather:hover { text-decoration: underline; }
 .ov-actions { margin-top: .8rem; }
 .ov-actions a { display: inline-block; }
 .ov-primary { padding: .5rem .7rem; border-radius: .4rem; text-decoration: none; }
@@ -51,16 +55,20 @@
 .ov-bar span { display: block; height: 100%; background: #388a70; border-radius: inherit; }
 .ov-filter { border: 1px solid #b8d5c9; border-radius: .8rem; max-width: 32rem; width: calc(100% - 3rem); max-height: 85vh; }
 .ov-filter::backdrop { background: rgb(0 0 0 / 45%); }
-.ov-filter-group { border: 0; padding: 0; margin: .7rem 0; }
+.ov-filter-group { border: 0; padding: 0; margin: .7rem 0; min-inline-size: 0; }
 .ov-filter-group legend { font-weight: 600; margin-bottom: .3rem; }
-.ov-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
-.ov-options label { display: flex; align-items: center; gap: .35rem; }
-.ov-options label span:last-child { margin-left: auto; }
+.ov-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .4rem; }
+.ov-options label { display: flex; align-items: center; gap: .35rem; min-width: 0; }
+.ov-options input[type="checkbox"] { width: 1rem; height: 1rem; padding: 0; margin: 0; flex: 0 0 1rem; }
+.ov-options .ov-tag { font-size: .875rem; }
+.ov-options label span:last-child { margin-left: auto; flex-shrink: 0; white-space: nowrap; }
 .ov-compact .ov-day, .ov-compact .ov-empty { min-height: 66px; }
 .ov-compact .ov-layout { grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr); }
 .ov-compact .ov-header h1 { font-size: 1.25rem; }
 @media (max-width: 760px) {
   .ov-layout, .ov-compact .ov-layout { grid-template-columns: minmax(0, 1fr); }
+  .ov-detail-heading { display: block; }
+  .ov-weather { display: inline-block; margin-top: .3rem; }
   .ov-day, .ov-empty, .ov-compact .ov-day, .ov-compact .ov-empty { min-height: 70px; }
   .ov-root .ov-day { padding: .12rem; }
   .ov-day-head { display: block; }
