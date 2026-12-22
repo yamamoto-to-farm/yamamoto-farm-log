@@ -35,6 +35,10 @@
 .ov-tabs button[aria-pressed="true"], .ov-primary { background: #17684c; color: white; }
 .ov-work { padding: .7rem; border-radius: .5rem; margin: .5rem 0; overflow-wrap: anywhere; }
 .ov-work p, .ov-weather p { margin: .35rem 0; }
+.ov-root summary { margin: .25rem 0; padding: .2rem 0; color: inherit; font-size: .875rem; line-height: 1.5; cursor: pointer; }
+.ov-root details[open] { box-shadow: none; }
+.ov-work details ul { margin: .25rem 0 .4rem; padding-left: 1.5rem; }
+.ov-root .ov-workers > summary { font-size: inherit; font-weight: normal; }
 .ov-weather { border-top: 1px solid #d5e5dd; margin-top: .8rem; padding-top: .7rem; }
 .ov-actions { margin-top: .8rem; }
 .ov-actions a { display: inline-block; }

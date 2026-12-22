@@ -84,3 +84,16 @@ test("strict timestamp loading treats a missing file as absent but reports other
   status = 500;
   await assert.rejects(context.loadTimestampRows("", { strict: true }), /load failed/);
 });
+
+test("worker summaries expand only for more than two people and escape every name", () => {
+  const participation = load();
+  const context = vm.createContext({ WORK_TYPES: [], console,
+    diaryWorkers: vm.runInContext("diaryWorkers", participation) });
+  vm.runInContext(source("diary/overview.js"), context);
+  assert.match(context.renderWorkers(""), /従事者：未入力/);
+  assert.doesNotMatch(context.renderWorkers("A／B"), /<details/);
+  const html = context.renderWorkers(["A", "B", "<C>", "D"]);
+  assert.match(html, /従事者：A／B ほか2人/);
+  assert.match(html, /<li>&lt;C&gt;<\/li>/);
+  assert.match(html, /<li>D<\/li>/);
+});

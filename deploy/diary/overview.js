@@ -1,6 +1,7 @@
 import { WORK_TYPES, loadOverviewMonth, clearOverview, summarizeWork } from "./overview-data.js?v=20261223-1";
 import { classifyWeather, weatherIcon } from "/common/weather/weather.js?v=1";
 import { listUndatedWorkSources } from "./work-summary.js?v=20261223-1";
+import { diaryWorkers } from "./participation.js?v=20261108-saved-fold-1";
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g,
   char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char]));
@@ -69,6 +70,12 @@ function weatherText(weather, error = false) {
 }
 function names(value) {
   return (Array.isArray(value) ? value : [value]).map(item => String(item || "").trim()).filter(Boolean).join("／");
+}
+function renderWorkers(value) {
+  const workers = diaryWorkers(value);
+  if (workers.length <= 2) return `<p>従事者：${escape(workers.join("／") || "未入力")}</p>`;
+  const preview = `${workers.slice(0, 2).join("／")} ほか${workers.length - 2}人`;
+  return `<details class="ov-workers"><summary>従事者：${escape(preview)}</summary><ul>${workers.map(worker => `<li>${escape(worker)}</li>`).join("")}</ul></details>`;
 }
 function harvestQuantity(group, logs, groups = [group]) {
   const items = group.items || [];
@@ -166,7 +173,7 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
       const tone = typeByKey[group.types.find(type => state.selected.includes(type))]?.tone || "other";
       const amount = group.types.includes("harvest") ? harvestQuantity(group, day.logs, day.groups) : null;
       const quantity = group.types.includes("harvest") ? (amount === null ? "収穫数量未確認" : `${amount}基`) : "";
-      const time = group.start && group.end ? `${group.start}〜${group.end}` : "時間未入力";
+      const time = group.start && group.end ? `${group.start}〜${group.end}` : "未入力";
       const participation = group.participation && typeof group.participation === "object"
         ? Object.entries(group.participation).map(([name, ranges]) => `<li>${escape(name)}：${Array.isArray(ranges) && ranges.length ? ranges.map(range => `${escape(range.start)}〜${escape(range.end)}`).join("・") : "未記録"}</li>`).join("")
         : "";
@@ -181,7 +188,7 @@ export async function mountDiaryOverview(host, { compact = false } = {}) {
           }).join("／") || "使用量未記録";
           return `<li>${escape(item.field || "圃場未入力")}：${escape(amounts)}</li>`;
         }).join("")}</ul></details>` : "";
-      return `<article class="ov-work ov-${tone}"><strong>${escape(group.type || group.workType || "作業")}</strong>${group.simultaneous?.length ? "（同時施肥あり）" : ""}<p>圃場：${escape(names(group.field) || "未入力")}${quantity ? ` / ${escape(quantity)}` : ""}</p><p>従事者：${escape(names(group.workers) || "未入力")} / ${escape(time)}</p>
+      return `<article class="ov-work ov-${tone}"><strong>${escape(group.type || group.workType || "作業")}</strong>${group.simultaneous?.length ? "（同時施肥あり）" : ""}<p>圃場：${escape(names(group.field) || "未入力")}${quantity ? ` / ${escape(quantity)}` : ""}</p><p>時間：${escape(time)}</p>${renderWorkers(group.workers)}
         ${group.machine ? `<p>機械：${escape(group.machine)}</p>` : ""}
         ${participation ? `<details><summary>人別の参加時間</summary><ul>${participation}</ul></details>` : ""}
         ${!Object.hasOwn(group, "participation") && group.start && group.end ? '<p>人別の参加時間は未記録です。</p>' : ""}
