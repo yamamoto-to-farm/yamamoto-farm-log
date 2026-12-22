@@ -1,0 +1,66 @@
+.ov-root { color: #173c30; }
+.ov-header, .ov-controls, .ov-actions, .ov-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem; }
+.ov-header { justify-content: space-between; margin-bottom: .8rem; }
+.ov-header h1 { margin: 0; font-size: 1.5rem; }
+.ov-controls { margin-bottom: .8rem; }
+.ov-controls label { display: flex; align-items: center; gap: .4rem; }
+.ov-root button, .ov-root input, .ov-root select { font: inherit; }
+.ov-root button, .ov-root select, .ov-root input[type="month"] {
+  border: 1px solid #b8d5c9; border-radius: .45rem; background: white; padding: .45rem .6rem; color: #173c30;
+}
+.ov-root button { cursor: pointer; }
+.ov-root button:focus-visible, .ov-root a:focus-visible { outline: 3px solid #388a70; outline-offset: 2px; }
+.ov-layout { display: grid; grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); gap: 1rem; align-items: start; }
+.ov-months { min-width: 0; display: grid; gap: .9rem; }
+.ov-month, .ov-detail { min-width: 0; background: white; border: 1px solid #d5e5dd; border-radius: .75rem; padding: .75rem; }
+.ov-month h2, .ov-detail h2 { font-size: 1.05rem; margin: 0 0 .6rem; }
+.ov-weekdays, .ov-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.ov-weekdays span { text-align: center; font-weight: 600; padding: .25rem 0; }
+.ov-day, .ov-empty { border: 1px solid #e1ece6; min-width: 0; min-height: 84px; }
+.ov-root .ov-day { text-align: left; border-radius: 0; padding: .25rem; display: flex; flex-direction: column; gap: .15rem; }
+.ov-root .ov-day.is-selected { outline: 2px solid #14754f; outline-offset: -2px; background: #f0faf4; }
+.ov-day-head { display: flex; justify-content: space-between; gap: .1rem; align-items: baseline; }
+.ov-day-head small { font-size: .68rem; white-space: nowrap; color: #49675c; }
+.ov-tag { display: block; border-radius: .25rem; padding: .12rem .25rem; font-size: .75rem; overflow-wrap: anywhere; }
+.ov-start { background: #e2f5e8; color: #17593c; }
+.ov-harvest { background: #fff0d6; color: #854500; }
+.ov-soil { background: #f4e8df; color: #714427; }
+.ov-care { background: #e5f2fb; color: #1c567a; }
+.ov-supply { background: #f0e7f8; color: #613776; }
+.ov-other { background: #edf0ef; color: #455951; }
+.ov-status, .ov-more { font-size: .67rem; color: #60736a; }
+.ov-error, .ov-warning { color: #a23525; }
+.ov-tabs { display: flex; flex-wrap: nowrap; margin-bottom: .8rem; }
+.ov-tabs button { flex: 1; padding: .45rem .2rem; }
+.ov-tabs button[aria-pressed="true"], .ov-primary { background: #17684c; color: white; }
+.ov-work { padding: .7rem; border-radius: .5rem; margin: .5rem 0; overflow-wrap: anywhere; }
+.ov-work p, .ov-weather p { margin: .35rem 0; }
+.ov-weather { border-top: 1px solid #d5e5dd; margin-top: .8rem; padding-top: .7rem; }
+.ov-actions { margin-top: .8rem; }
+.ov-actions a { display: inline-block; }
+.ov-primary { padding: .5rem .7rem; border-radius: .4rem; text-decoration: none; }
+.ov-muted { color: #5c7067; font-size: .85rem; }
+.ov-memo { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ov-analysis-list { padding-left: 1.4rem; }
+.ov-analysis-list li { margin: .4rem 0; }
+.ov-bar { display: block; max-width: 14rem; height: .45rem; background: #e2eee8; border-radius: .25rem; }
+.ov-bar span { display: block; height: 100%; background: #388a70; border-radius: inherit; }
+.ov-filter { border: 1px solid #b8d5c9; border-radius: .8rem; max-width: 32rem; width: calc(100% - 3rem); max-height: 85vh; }
+.ov-filter::backdrop { background: rgb(0 0 0 / 45%); }
+.ov-filter-group { border: 0; padding: 0; margin: .7rem 0; }
+.ov-filter-group legend { font-weight: 600; margin-bottom: .3rem; }
+.ov-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+.ov-options label { display: flex; align-items: center; gap: .35rem; }
+.ov-options label span:last-child { margin-left: auto; }
+.ov-compact .ov-day, .ov-compact .ov-empty { min-height: 66px; }
+.ov-compact .ov-layout { grid-template-columns: minmax(0, 2fr) minmax(210px, 1fr); }
+.ov-compact .ov-header h1 { font-size: 1.25rem; }
+@media (max-width: 760px) {
+  .ov-layout, .ov-compact .ov-layout { grid-template-columns: minmax(0, 1fr); }
+  .ov-day, .ov-empty, .ov-compact .ov-day, .ov-compact .ov-empty { min-height: 70px; }
+  .ov-root .ov-day { padding: .12rem; }
+  .ov-day-head { display: block; }
+  .ov-day-head small { display: block; font-size: .6rem; white-space: normal; }
+  .ov-tag { font-size: .65rem; padding: .1rem; }
+  .ov-status, .ov-more { font-size: .6rem; }
+}

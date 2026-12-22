@@ -525,6 +525,7 @@ async function loadDay(preferredId = null, expandedId = null) {
     ? `${shiftDescription()}（読み込み済み）` : "";
   el("message-link").href = `/admin/message/index.html?date=${date}`;
   el("work-plan-link").href = `/schedule/work-plan/index.html?ym=${date.slice(0, 7)}`;
+  if (el("diary-link")) el("diary-link").href = `/schedule/monthly-work/index.html?mode=single&ym=${date.slice(0, 7)}&date=${date}`;
   notice("予定を読み込み中…");
   try {
     const [result, workers, response] = await Promise.all([

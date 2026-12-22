@@ -4,9 +4,9 @@
 
 import { verifyLocalAuth } from "/common/ui.js";
 import { renderHeader } from "/common/header.js";
-import { showWorkSummary, searchLogsByKeyword, clearWorkSummaryCache } from "./work-summary.js?v=20261103-status-2";
-import { initEditPage } from "./editCard.js?v=20261108-saved-fold-1";
-import { initViewPageWithOptions } from "./viewCard.js?v=20261108-saved-fold-1";
+import { showWorkSummary, searchLogsByKeyword, clearWorkSummaryCache } from "./work-summary.js?v=20261223-1";
+import { initEditPage } from "./editCard.js?v=20261223-1";
+import { initViewPageWithOptions } from "./viewCard.js?v=20261223-1";
 import { saveDiary } from "./saveDiary.js?v=20261108-saved-fold-1";
 import { loadDiaryByDate } from "./loadDiary.js?v=20261103-status-2";
 import { renderWeatherBox } from "./weather-box.js";
@@ -17,7 +17,7 @@ import { loadTimestampRows } from "/common/timestamp.js?v=1";
 import { printCurrentPage } from "/common/utils.js?v=20260811-1";
 import { todayLocalYmd } from "/common/date-utils.js?v=1";
 import { setupSmartBackButton } from "/common/navigation-back.js?v=1";
-import { loadDiaryStatus, diaryStateLabels, clearDiaryStatusCache } from "./status.js?v=20261103-status-2";
+import { loadDiaryStatus, diaryStateLabels, clearDiaryStatusCache } from "./status.js?v=20261223-1";
 import { renderPlannedWork } from "./planned-work.js?v=20261201-task-memo-1";
 
 const SEARCH_LIMIT = 80;
@@ -310,10 +310,7 @@ function renderModeSwitch(mode, keyword = "") {
   const date = document.getElementById("diaryDate").value;
   const modeUrlView = buildDiaryUrl("view", date, keyword);
   const modeUrlEdit = buildDiaryUrl("edit", date, keyword);
-  const ym = date ? date.slice(0, 7) : "";
-  const monthUrl = ym
-    ? `/schedule/monthly-work/index.html?mode=around2&ym=${ym}`
-    : "/schedule/monthly-work/index.html?mode=latest4";
+  const monthUrl = buildMonthlyWorkUrl(date);
   const pdfButtonHtml = window.currentRole === "admin"
     ? `
       <button id="diaryPdfBtn" class="mode-btn" type="button">
@@ -346,7 +343,7 @@ function renderModeSwitch(mode, keyword = "") {
   area.innerHTML = `
     <div class="mode-switch-left">
       <button class="mode-btn" onclick="location.href='${monthUrl}'">
-        作業カレンダー
+        作業日誌
       </button>
       ${pdfButtonHtml}
       ${backOriginButtonHtml}
@@ -566,13 +563,15 @@ function buildDiaryUrl(mode, date, keyword = "") {
   params.set("mode", mode);
   if (date) params.set("date", date);
   if (keyword) params.set("q", keyword);
+  const origin = new URLSearchParams(location.search).get("return");
+  if (origin && origin.startsWith("/") && !origin.startsWith("//")) params.set("return", origin);
   return `index.html?${params.toString()}`;
 }
 
 function buildMonthlyWorkUrl(date) {
   const ym = String(date || "").slice(0, 7);
   if (/^\d{4}-\d{2}$/.test(ym)) {
-    return `/schedule/monthly-work/index.html?mode=around2&ym=${ym}`;
+    return `/schedule/monthly-work/index.html?mode=single&ym=${ym}&date=${encodeURIComponent(date)}`;
   }
   return "/schedule/monthly-work/index.html?mode=latest4";
 }

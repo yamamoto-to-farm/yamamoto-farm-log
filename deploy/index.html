@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
+  <link rel="stylesheet" href="/diary/overview.css?v=20261223-1">
   <title>山本農園 OS</title>
   <meta name="viewport" content="width=device-width, initial-scale=1">
 
@@ -226,6 +227,12 @@
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 14px;
       align-items: stretch;
+    }
+    .ops-dashboard__grid--overview {
+      grid-template-columns: minmax(0, 2fr) minmax(260px, 1fr);
+    }
+    @media (max-width: 1000px) {
+      .ops-dashboard__grid--overview { grid-template-columns: minmax(0, 1fr); }
     }
     .ops-card {
       padding: 14px 16px;
@@ -608,7 +615,8 @@
     import { loadCSV } from "./common/csv.js?v=20261104-1";
     import { initTopWorkPlans } from "./common/top-work-plans.js?v=20261201-task-memo-1";
     import { loadWeatherYear, classifyWeather, weatherIcon } from "./common/weather/weather.js?v=1";
-    import { loadDiaryStatus, diaryStateLabels, clearDiaryStatusCache } from "./diary/status.js?v=20261103-status-2";
+    import { loadDiaryStatus, diaryStateLabels, clearDiaryStatusCache } from "./diary/status.js?v=20261223-1";
+    import { mountDiaryOverview } from "./diary/overview.js?v=20261223-1";
 
     const TOP_CATEGORY_ORDER = [
       "作業ログ",
@@ -1375,10 +1383,17 @@
       initTopWorkPlans();
       renderPlanningHints();
 
-      const diaryStatus = await loadRecentDiaryStatus();
-      renderDiaryCard(diaryStatus);
-      const weatherStatus = await loadWeatherStatus();
-      renderWeatherCard(weatherStatus);
+      if (window.currentRole === "worker") {
+        document.getElementById("ops-weather-card").hidden = false;
+        const diaryStatus = await loadRecentDiaryStatus();
+        renderDiaryCard(diaryStatus);
+        const weatherStatus = await loadWeatherStatus();
+        renderWeatherCard(weatherStatus);
+      } else {
+        document.querySelector(".ops-dashboard__grid").classList.add("ops-dashboard__grid--overview");
+        document.getElementById("ops-diary-card").className = "ops-card ops-card--ok";
+        void mountDiaryOverview(document.getElementById("ops-diary-card"), { compact: true });
+      }
 
       const role = window.currentRole;
       dlog("currentRole =", role);
@@ -1466,7 +1481,7 @@
         <div class="ops-card__value">読み込み中...</div>
       </article>
 
-      <article id="ops-weather-card" class="ops-card ops-card--info">
+      <article id="ops-weather-card" class="ops-card ops-card--info" hidden>
         <div class="ops-card__label">天候実績</div>
         <div class="ops-card__value">読み込み中...</div>
       </article>

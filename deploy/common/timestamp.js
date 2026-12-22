@@ -17,6 +17,10 @@ const TIMESTAMP_HEADERS = [
 
 let timestampCache = null;
 
+export function clearTimestampCache() {
+  timestampCache = null;
+}
+
 function normalizeText(value) {
   return String(value ?? "")
     .replace(/[\r\n]+/g, " ")
@@ -139,7 +143,7 @@ function buildTimestampCsv(rows) {
   return [TIMESTAMP_HEADERS.join(","), body].filter(Boolean).join("\n") + "\n";
 }
 
-export async function loadTimestampRows(date = "") {
+export async function loadTimestampRows(date = "", options = {}) {
   if (timestampCache) {
     const cachedRows = timestampCache.map(row => ({ ...row }));
     if (date) {
@@ -172,7 +176,8 @@ export async function loadTimestampRows(date = "") {
     }
 
     return normalized;
-  } catch {
+  } catch (error) {
+    if (options.strict && error?.status !== 404) throw error;
     return [];
   }
 }

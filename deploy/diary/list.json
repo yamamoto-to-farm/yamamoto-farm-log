@@ -2,6 +2,7 @@
   {
     "folder": "planting",
     "dateColumn": "plantDate",
+    "dateColumns": ["plantDate", "date", "workDate", "timestamp", "createdAt"],
     "displayName": "定植",
     "headerName": [
       "plantDate",
@@ -23,6 +24,7 @@
   {
     "folder": "harvest",
     "dateColumn": "harvestDate",
+    "dateColumns": ["harvestDate", "date", "workDate", "timestamp", "createdAt"],
     "displayName": "収穫",
     "headerName": [
       "harvestDate",
@@ -142,8 +144,30 @@
     ]
   },
   {
+    "folder": "nursery",
+    "dateColumn": "date",
+    "dateColumns": ["date", "nurseryDate", "workDate", "createdAt", "timestamp"],
+    "displayName": "育苗",
+    "headerName": ["date", "seedRef", "worker", "machine", "notes"]
+  },
+  {
+    "folder": "discard-planting",
+    "dateColumn": "discardDate",
+    "dateColumns": ["discardDate", "date", "workDate", "timestamp", "createdAt"],
+    "displayName": "廃棄定植",
+    "headerName": ["discardDate", "plantingRef", "discardQuantity", "notes", "machine", "human"]
+  },
+  {
+    "folder": "discard-seed",
+    "dateColumn": "discardDate",
+    "dateColumns": ["discardDate", "date", "workDate", "timestamp", "createdAt"],
+    "displayName": "播種破棄",
+    "headerName": ["discardDate", "seedRef", "varietyName", "discardTrays", "discardQuantity", "notes", "machine", "human"]
+  },
+  {
     "folder": "seed",
     "dateColumn": "seedDate",
+    "dateColumns": ["seedDate", "date", "workDate", "timestamp", "createdAt"],
     "displayName": "播種",
     "headerName": [
       "seedRef",

@@ -3,7 +3,7 @@
 // =========================================================
 
 import { loadDiaryByDate } from "./loadDiary.js?v=20261103-status-2";
-import { loadLogsByDate, extractWorkForEdit, mergeWorkEntries } from "./work-summary.js?v=20261103-status-2";
+import { loadLogsByDate, extractWorkForEdit, mergeWorkEntries } from "./work-summary.js?v=20261223-1";
 import { loadTimestampRows } from "/common/timestamp.js?v=1";
 import { getWorkToneClass } from "/common/work-tone.js";
 import { loadFertilizerDetails, combineSimultaneousWork } from "./actual-work.js?v=20261106-time-1";
@@ -36,6 +36,44 @@ export async function initViewPage() {
   return initViewPageWithOptions({});
 }
 
+export async function buildDiaryViewData(date, diary, logs, timestampRows) {
+  const autoList = extractWorkForEdit(logs, timestampRows);
+  const autoSowingCategoryMap = buildSowingCategoryMap(autoList);
+  const saved = Array.isArray(diary?.work) && diary.work.length;
+  const originalWorkList = saved
+    ? normalizeViewGroups(hydrateSowingCategoryForView(diary.work, autoSowingCategoryMap))
+    : normalizeViewGroups(mergeWorkEntries(autoList, timestampRows).map(work => ({ ...work, start: "", end: "" })));
+  const warnings = [];
+  if (saved) {
+    const newSources = [
+      { folder: "nursery", pattern: /育苗/ },
+      { folder: "discard-planting", pattern: /廃棄定植/ },
+      { folder: "discard-seed", pattern: /播種破棄|播種廃棄/ }
+    ];
+    const savedKeys = new Set(originalWorkList.flatMap(group => [group.sourceKey, ...(group.items || []).map(item => item.sourceKey)]).filter(Boolean));
+    for (const source of newSources) {
+      const current = autoList.filter(item => item.folder === source.folder);
+      const currentKeys = new Set(current.map(item => item.sourceKey));
+      const candidates = current.filter(item => !savedKeys.has(item.sourceKey));
+      if (!candidates.length) continue;
+      const matchingSaved = originalWorkList.filter(group => source.pattern.test(String(group.type || group.workType || "")));
+      const ambiguous = matchingSaved.some(group => {
+        const keys = [group.sourceKey, ...(group.items || []).map(item => item.sourceKey)].filter(Boolean);
+        return !keys.length || keys.some(key => !currentKeys.has(key));
+      }) || candidates.some(item => !item.sourceKey || current.filter(other => other.sourceKey === item.sourceKey).length !== 1
+        || (item.sessionKey && originalWorkList.some(group => group.sessionKey === item.sessionKey)));
+      if (ambiguous) {
+        warnings.push(`${source.folder}の新しいログと保存済み日誌を一意に照合できません。日別日誌で確認してください。`);
+        continue;
+      }
+      originalWorkList.push(...normalizeViewGroups(mergeWorkEntries(candidates, timestampRows)
+        .map(work => ({ ...work, start: "", end: "" }))));
+    }
+  }
+  const fertilizer = await loadFertilizerDetails(logs, date);
+  return { ...combineSimultaneousWork(originalWorkList, autoList, fertilizer.entries), errors: fertilizer.errors, warnings };
+}
+
 export async function initViewPageWithOptions(options = {}) {
   const date = String(options?.date || document.getElementById("diaryDate")?.value || "").trim();
   const area = document.getElementById("editWorkArea");
@@ -44,14 +82,8 @@ export async function initViewPageWithOptions(options = {}) {
   const diary = options?.diary !== undefined ? options.diary : await loadDiaryByDate(date);
   const logs = Array.isArray(options?.logs) ? options.logs : await loadLogsByDate(date);
   const timestampRows = Array.isArray(options?.timestampRows) ? options.timestampRows : await loadTimestampRows(date);
-  const autoList = extractWorkForEdit(logs, timestampRows);
-  const autoSowingCategoryMap = buildSowingCategoryMap(autoList);
-  const originalWorkList = Array.isArray(diary?.work) && diary.work.length
-    ? normalizeViewGroups(hydrateSowingCategoryForView(diary.work, autoSowingCategoryMap))
-    : normalizeViewGroups(mergeWorkEntries(autoList, timestampRows).map(work => ({ ...work, start: "", end: "" })));
-  const fertilizer = await loadFertilizerDetails(logs, date);
+  const { groups: workList, references, errors, warnings } = await buildDiaryViewData(date, diary, logs, timestampRows);
   if (options.isCurrent && !options.isCurrent()) return;
-  const { groups: workList, references } = combineSimultaneousWork(originalWorkList, autoList, fertilizer.entries);
 
   if (!diary && !workList.length) {
     area.innerHTML = `
@@ -67,11 +99,18 @@ export async function initViewPageWithOptions(options = {}) {
   // ---------------------------------------------
   area.innerHTML = "";
   const frag = document.createDocumentFragment();
-  if (fertilizer.errors.length) {
+  for (const message of warnings) {
     const warning = document.createElement("p");
     warning.className = "diary-actual-warning";
     warning.setAttribute("role", "status");
-    warning.textContent = `同時施肥の照合ができないため、別カードで表示しています。再読み込みで再試行してください。${fertilizer.errors.join("／")}`;
+    warning.textContent = message;
+    frag.appendChild(warning);
+  }
+  if (errors.length) {
+    const warning = document.createElement("p");
+    warning.className = "diary-actual-warning";
+    warning.setAttribute("role", "status");
+    warning.textContent = `同時施肥の照合ができないため、別カードで表示しています。再読み込みで再試行してください。${errors.join("／")}`;
     frag.appendChild(warning);
   }
 

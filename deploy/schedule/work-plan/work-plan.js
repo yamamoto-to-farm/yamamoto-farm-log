@@ -267,6 +267,8 @@ function shiftMonth(value, diff) {
 
 async function load() {
   const generation = ++loadGeneration, month = ym;
+  const diaryLink = document.getElementById("diary-link");
+  if (diaryLink) diaryLink.href = `/schedule/monthly-work/index.html?mode=single&ym=${month}`;
   status("読み込み中…");
   loadReady = false;
   planLoadError = false;

@@ -74,13 +74,41 @@ function getRowsByDate(folder, dateColumn, csvRows, targetDate) {
   return bucket?.get(targetDate) || [];
 }
 
+function dateValue(item, row) {
+  const columns = Array.isArray(item.dateColumns) ? item.dateColumns : [item.dateColumn];
+  const value = columns.map(column => String(row?.[column] || "").trim()).find(Boolean) || "";
+  const match = value.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})(?:\D|$)/);
+  if (!match) return "";
+  const date = `${match[1]}-${match[2].padStart(2, "0")}-${match[3].padStart(2, "0")}`;
+  const parsed = new Date(`${date}T00:00:00Z`);
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === date ? date : "";
+}
+
+function normalizeConfiguredDates(item, rows) {
+  if (!Array.isArray(item.dateColumns)) return rows;
+  return rows.map(row => ({ ...row, [item.dateColumn]: dateValue(item, row) }));
+}
+
+export async function listUndatedWorkSources() {
+  const list = await loadFolderList();
+  const result = [];
+  for (const item of list.filter(entry => Array.isArray(entry.dateColumns))) {
+    const rows = await loadLogCsv(item.folder);
+    if (!rows) continue;
+    const count = rows.filter(row => !dateValue(item, row)).length;
+    if (count) result.push({ label: item.displayName, count });
+  }
+  return result;
+}
+
 async function buildSearchIndex() {
   const folderList = await loadFolderList();
   const rows = [];
 
   for (const item of folderList) {
     const { folder, dateColumn, displayName, headerName } = item;
-    const csvRows = await loadLogCsv(folder);
+    const rawRows = await loadLogCsv(folder);
+    const csvRows = rawRows && normalizeConfiguredDates(item, rawRows);
     if (!csvRows) continue;
 
     csvRows.forEach((data, idx) => {
@@ -131,7 +159,8 @@ export async function loadLogsByDate(date) {
   for (const item of folderList) {
     const { folder, dateColumn, displayName, headerName } = item;
 
-    const rows = await loadLogCsv(folder);
+    const rawRows = await loadLogCsv(folder);
+    const rows = rawRows && normalizeConfiguredDates(item, rawRows);
     if (!rows) continue; // all.csv が無いフォルダは除外
 
     getRowsByDate(folder, dateColumn, rows, date).forEach(r => {

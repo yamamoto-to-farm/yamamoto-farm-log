@@ -28,6 +28,27 @@ function fixture() {
     distributed: [{ field, name: "追肥S842", amount_kg: 70 }], notes: "降雨のため" }));
   return { auto, groups, details };
 }
+test("newly supported logs are added to saved diary views only when they can be reconciled", async () => {
+  const raw = { folder: "discard-seed", sourceKey: "new-key", type: "播種破棄", date: "2026-12-16", logIndex: 0 };
+  const view = load("viewCard.js", {
+    extractWorkForEdit: () => [raw],
+    mergeWorkEntries: items => items.map(item => ({ ...item, items: [item] })),
+    loadFertilizerDetails: async () => ({ entries: [], errors: [] }),
+    combineSimultaneousWork: groups => ({ groups, references: [] })
+  });
+  const saved = { work: [{ type: "収穫", sourceKey: "existing", items: [{ sourceKey: "existing" }] }] };
+  const result = await view.buildDiaryViewData("2026-12-16", saved, [], []);
+  assert.equal(result.groups.length, 2);
+  assert.equal(result.groups[1].type, "播種破棄");
+  assert.equal(result.groups[1].start, "");
+  const already = await view.buildDiaryViewData("2026-12-16", { work: [
+    { type: "播種破棄", sourceKey: "new-key", items: [{ sourceKey: "new-key" }] }
+  ] }, [], []);
+  assert.equal(already.groups.length, 1);
+  const ambiguous = await view.buildDiaryViewData("2026-12-16", { work: [{ type: "播種破棄" }] }, [], []);
+  assert.equal(ambiguous.groups.length, 1);
+  assert.equal(ambiguous.warnings.length, 1);
+});
 test("view-only grouping combines two-field simultaneous fertilizer, maps all raw logs to one card and never mutates records", () => {
   const { combineSimultaneousWork: combine } = load("actual-work.js");
   const { auto, groups, details } = fixture();
